@@ -102,7 +102,7 @@ IP 获取：默认使用 `RemoteAddr`；仅当连接来自本机回环地址（�
 |------|------|----------|
 | 上传体积 | 10 MiB | `413` |
 | `qr_version` | 1-39（WebUI，自动修正为奇数） | `400` |
-| `scale` | 1-20 | `400` |
+| `scale` | 1-24 | `400` |
 | `pad_l` / `pad_r` | 0-100，且二者之和小于 QR 宽度 | `400` |
 | `x_aspect` / `y_aspect` | 1-100000，且换算出的图像高度须在 1 与 QR 宽度之间 | `400` |
 | `threshold` / `color_threshold` / `tint_brightness` | 0-255 | `400` |

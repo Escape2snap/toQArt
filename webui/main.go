@@ -33,7 +33,7 @@ const (
 	multipartMemory = 1 << 20  // amount of the upload kept in memory
 	maxContentBytes = 4_000    // keep in sync with MAX_CONTENT_BYTES in src/main.rs
 	maxQRVersion    = 39       // WebUI uses odd versions only (fuqr itself allows 40)
-	maxScale        = 20       // matches the scale control of the WebUI
+	maxScale        = 24       // matches the scale control of the WebUI
 	maxPadding      = 100      // matches pad_l / pad_r
 	maxAspect       = 100_000  // matches x_aspect / y_aspect
 	// Upper bound for the Go side pre-processing: a small PNG can decode into a
