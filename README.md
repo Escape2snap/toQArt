@@ -81,6 +81,10 @@ cd webui
 | `--log` / `--log=<plain\|json>` | — | 启用请求日志，`--log` 默认 plain 格式 |
 | `--log-out <path>` | `./log/{时间戳}.log` | 日志输出文件路径。不指定时自动创建 |
 | `--footer <path>` | — | 注入页脚 HTML 文件内容到页面底部，自动适配暗色/亮色模式 |
+| `--mem-limit-mb <MB>` | `2048` | 后端子进程地址空间上限（`ulimit -v`），`0` 表示不限制 |
+| `--timeout <秒>` | `120` | 单次生成的后端超时（超时返回 504），`0` 表示不限制 |
+| `--rate-limit <次数>` | `60` | 每 IP 每分钟请求上限（超出返回 429），`0` 表示不限制 |
+| `--max-concurrent <N>` | `4` | 同时运行的后端进程数上限（超出返回 503） |
 
 **日志格式：**
 
@@ -88,7 +92,30 @@ cd webui
 - json: `{"time":"2026-05-02 20:01:30","method":"GET","ip":"127.0.0.1","action":"index page"}`
 
 不指定 `--log-out` 时，日志自动写入 `./log/{启动时间戳}.log`，同时输出到控制台。
-IP 获取顺序：`X-Real-IP` → `X-Forwarded-For` → `RemoteAddr`。
+IP 获取：默认使用 `RemoteAddr`；仅当连接来自本机回环地址（同机反向代理）时才信任 `X-Real-IP` / `X-Forwarded-For`，避免直连时伪造来源。
+
+### 安全限制
+
+服务端不信任前端的任何取值：所有参数都会在 Go 层与 Rust 层各校验一次，超限请求在进入 FFmpeg / 子进程之前就被拒绝。
+
+| 项目 | 限制 | 超限行为 |
+|------|------|----------|
+| 上传体积 | 10 MiB | `413` |
+| `qr_version` | 1-39（WebUI，自动修正为奇数） | `400` |
+| `scale` | 1-20 | `400` |
+| `pad_l` / `pad_r` | 0-100，且二者之和小于 QR 宽度 | `400` |
+| `x_aspect` / `y_aspect` | 1-100000，且换算出的图像高度须在 1 与 QR 宽度之间 | `400` |
+| `threshold` / `color_threshold` / `tint_brightness` | 0-255 | `400` |
+| `content` | ≤ 4000 字节，且须能编码进所选版本 | `400` |
+| 上传文件名 | 仅保留白名单内的图片/视频扩展名，其余按 `.png` 处理 | — |
+| 子进程 | 地址空间上限（默认 2 GiB）、执行超时（默认 120 秒） | `500` / `504` |
+| 并发 / 频率 | 默认 4 个并发、每 IP 每分钟 60 次 | `503` / `429` |
+
+其他加固：
+
+- 错误响应只返回通用文案，panic / FFmpeg 详情仅写入服务端日志，不再泄露绝对路径、用户名、源码行号与临时目录
+- 响应头包含 `Content-Security-Policy`（内联脚本使用每请求 nonce）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`
+- 未知路径返回真实 `404`，不再全站 200
 
 ### 部署（systemd）
 
@@ -106,17 +133,45 @@ sudo journalctl -u toqart-webui -f   # 查看实时日志
 sudo systemctl stop|start|restart toqart-webui
 ```
 
+**部署加固建议（Caddy / systemd）：**
+
+- Caddy 层再加一道请求体与频率限制（与内置限制互为补充；`rate_limit` 需 [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) 插件）：
+
+  ```caddyfile
+  toqart.doself.site {
+      request_body { max_size 10MB }
+      rate_limit {
+          zone toqart {
+              key {remote_host}
+              events 60
+              window 1m
+          }
+      }
+      reverse_proxy 127.0.0.1:5462
+  }
+  ```
+
+- systemd 单元中限制资源（与 `--mem-limit-mb` 互为补充）：
+
+  ```ini
+  MemoryMax=2G
+  TasksMax=256
+  ```
+
+- 源站不要直接暴露：Cloudflare 开启代理（橙云），或用防火墙只放行 Cloudflare 回源 IP；`5462` 端口建议只监听 `127.0.0.1`
+- TLS 证书由 Caddy 自动续期，建议对续期失败加告警
+
 ## 参数说明
 
 | 参数 | 范围 | 默认 | 说明 |
 |------|------|------|------|
-| `--content` | 文本 | `Attention Is All You Need.` | QR 码编码内容 |
+| `--content` | 文本 | `Attention Is All You Need.` | QR 码编码内容（≤ 4000 字节，且须能编码进所选版本） |
 | `--threshold` | 0-255 | `127` | 灰度阈值，低于此值的像素标记为"on" |
-| `--qr-version` | 1-40 | `11` | QR 码版本（自动修正为奇数） |
-| `--x-aspect` | ≥1 | `1` | X 方向宽高比 |
-| `--y-aspect` | ≥1 | `1` | Y 方向宽高比 |
-| `--pad-l` | ≥0 | `2` | 左填充（模块数） |
-| `--pad-r` | ≥0 | `2` | 右填充（模块数） |
+| `--qr-version` | 1-40 | `11` | QR 码版本（自动修正为奇数；WebUI 上限 39） |
+| `--x-aspect` | ≥1 | `1` | X 方向宽高比（换算后图像高度须在 1 与 QR 宽度之间） |
+| `--y-aspect` | ≥1 | `1` | Y 方向宽高比（同上） |
+| `--pad-l` | ≥0 | `2` | 左填充（模块数），要求 `pad_l + pad_r < QR 宽度` |
+| `--pad-r` | ≥0 | `2` | 右填充（模块数），同上 |
 | `--use-pattern` | bool | `false` | 启用装饰性图案模式 |
 
 ### 颜色/色调参数

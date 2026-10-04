@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"image"
@@ -10,14 +14,31 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"strings"
+	"sync"
 	"time"
+)
+
+// ── Server-side limits ───────────────────────────────────
+// The HTML form controls are a convenience, never a boundary: every value that
+// reaches the toqart subprocess is validated here and again in src/main.rs.
+const (
+	maxUploadBytes  = 10 << 20 // request body / upload limit (10 MiB)
+	multipartMemory = 1 << 20  // amount of the upload kept in memory
+	maxContentBytes = 4_000    // keep in sync with MAX_CONTENT_BYTES in src/main.rs
+	maxQRVersion    = 39       // WebUI uses odd versions only (fuqr itself allows 40)
+	maxScale        = 20       // matches the scale control of the WebUI
+	maxPadding      = 100      // matches pad_l / pad_r
+	maxAspect       = 100_000  // matches x_aspect / y_aspect
+
+	// Exit code used by src/main.rs for invalid user input.
+	toqartInvalidInputExitCode = 2
 )
 
 var toqartBinary string
@@ -25,29 +46,65 @@ var buildTime string
 var appLogger *Logger
 var appFooter string
 
+var (
+	generateSlots   chan struct{}
+	limiter         *rateLimiter
+	memLimitMB      int
+	generateTimeout time.Duration
+)
+
 func main() {
 	toqartBinary = findToqartBinary()
 
 	port := "5462"
 	var logFmt, logOut, footerPath string
+	memLimitMB = 2048
+	generateTimeout = 120 * time.Second
+	rateLimitPerMin := 60
+	maxConcurrent := 4
+
 	for i := 1; i < len(os.Args); i++ {
-		if os.Args[i] == "--port" && i+1 < len(os.Args) {
+		switch {
+		case os.Args[i] == "--port" && i+1 < len(os.Args):
 			port = os.Args[i+1]
 			i++
-		} else if os.Args[i] == "--toqart" && i+1 < len(os.Args) {
+		case os.Args[i] == "--toqart" && i+1 < len(os.Args):
 			toqartBinary = os.Args[i+1]
 			i++
-		} else if os.Args[i] == "--log" {
+		case os.Args[i] == "--log":
 			logFmt = "plain"
-		} else if strings.HasPrefix(os.Args[i], "--log=") {
+		case strings.HasPrefix(os.Args[i], "--log="):
 			logFmt = os.Args[i][6:]
-		} else if os.Args[i] == "--log-out" && i+1 < len(os.Args) {
+		case os.Args[i] == "--log-out" && i+1 < len(os.Args):
 			logOut = os.Args[i+1]
 			i++
-		} else if os.Args[i] == "--footer" && i+1 < len(os.Args) {
+		case os.Args[i] == "--footer" && i+1 < len(os.Args):
 			footerPath = os.Args[i+1]
 			i++
+		case os.Args[i] == "--mem-limit-mb" && i+1 < len(os.Args):
+			memLimitMB = atoi(os.Args[i+1])
+			i++
+		case os.Args[i] == "--timeout" && i+1 < len(os.Args):
+			generateTimeout = time.Duration(atoi(os.Args[i+1])) * time.Second
+			i++
+		case os.Args[i] == "--rate-limit" && i+1 < len(os.Args):
+			rateLimitPerMin = atoi(os.Args[i+1])
+			i++
+		case os.Args[i] == "--max-concurrent" && i+1 < len(os.Args):
+			maxConcurrent = atoi(os.Args[i+1])
+			i++
 		}
+	}
+
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
+	}
+	if maxConcurrent > 64 {
+		maxConcurrent = 64
+	}
+	generateSlots = make(chan struct{}, maxConcurrent)
+	if rateLimitPerMin > 0 {
+		limiter = newRateLimiter(rateLimitPerMin, time.Minute)
 	}
 
 	if logFmt != "" {
@@ -70,17 +127,23 @@ func main() {
 		appFooter = string(data)
 	}
 
-	http.HandleFunc("/", logMiddleware(handleIndex, "index page"))
-	http.HandleFunc("/generate", logMiddleware(handleGenerate, "generate QR code"))
-	http.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", logMiddleware(handleIndex, "index page"))
+	mux.HandleFunc("/generate", logMiddleware(handleGenerate, "generate QR code"))
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
+
+	// Security headers wrap the rate limiter so that even 429/404 responses carry them.
+	handler := securityHeaders(rateLimit(mux))
 
 	addr := ":" + port
 	fmt.Printf("[%s] toQArt WebUI started at http://localhost%s\n", time.Now().Format("2006-01-02 15:04:05"), addr)
 	fmt.Printf("[%s] toqart binary: %s\n", time.Now().Format("2006-01-02 15:04:05"), toqartBinary)
+	fmt.Printf("[%s] limits: upload=%dMiB mem=%dMiB timeout=%s rate=%d/min concurrent=%d\n",
+		time.Now().Format("2006-01-02 15:04:05"), maxUploadBytes>>20, memLimitMB, generateTimeout, rateLimitPerMin, maxConcurrent)
 	if buildTime != "" {
 		fmt.Printf("[%s] build time: %s\n", time.Now().Format("2006-01-02 15:04:05"), buildTime)
 	}
-	if err := http.ListenAndServe(addr, nil); err != nil {
+	if err := http.ListenAndServe(addr, handler); err != nil {
 		panic(err)
 	}
 }
@@ -109,6 +172,24 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	fmt.Fprintln(w, msg)
 }
 
+// logDetail records internal details on the server side only; they are never
+// echoed back to the client.
+func logDetail(r *http.Request, format string, args ...any) {
+	msg := truncate(fmt.Sprintf(format, args...), 2000)
+	if appLogger != nil {
+		appLogger.Print(r.Method, clientIP(r), msg)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "[%s] %s\n", time.Now().Format("2006-01-02 15:04:05"), msg)
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max] + "...(truncated)"
+}
+
 func invertImage(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -133,7 +214,10 @@ func invertImage(path string) error {
 			})
 		}
 	}
-	out, _ := os.Create(path)
+	out, err := os.Create(path)
+	if err != nil {
+		return err
+	}
 	defer out.Close()
 	return png.Encode(out, dst)
 }
@@ -160,7 +244,10 @@ func scaleImage(path string, factor int) (string, error) {
 		}
 	}
 
-	scaled, _ := os.Create(path + ".scaled")
+	scaled, err := os.Create(path + ".scaled")
+	if err != nil {
+		return "", err
+	}
 	defer scaled.Close()
 	return scaled.Name(), png.Encode(scaled, dst)
 }
@@ -196,6 +283,93 @@ func boolFlag(s string) string {
 		return "1"
 	}
 	return "0"
+}
+
+// ── Security headers ─────────────────────────────────────
+
+type nonceContextKey struct{}
+
+func newNonce() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	// URL-safe alphabet: html/template escapes '+' inside attribute values.
+	return base64.RawURLEncoding.EncodeToString(buf)
+}
+
+func nonceFrom(r *http.Request) string {
+	if v, ok := r.Context().Value(nonceContextKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		nonce := newNonce()
+		w.Header().Set("Content-Security-Policy", fmt.Sprintf(
+			"default-src 'none'; script-src 'self' 'nonce-%s'; style-src 'self' 'unsafe-inline'; "+
+				"img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; "+
+				"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+			nonce))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()")
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nonceContextKey{}, nonce)))
+	})
+}
+
+// ── Rate limiting ────────────────────────────────────────
+
+type rateLimiter struct {
+	mu      sync.Mutex
+	limit   int
+	window  time.Duration
+	counts  map[string]int
+	resetAt time.Time
+}
+
+func newRateLimiter(limit int, window time.Duration) *rateLimiter {
+	return &rateLimiter{
+		limit:   limit,
+		window:  window,
+		counts:  make(map[string]int),
+		resetAt: time.Now().Add(window),
+	}
+}
+
+func (l *rateLimiter) allow(key string) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if now.After(l.resetAt) {
+		l.counts = make(map[string]int)
+		l.resetAt = now.Add(l.window)
+	}
+	if l.counts[key] >= l.limit {
+		return false, time.Until(l.resetAt)
+	}
+	l.counts[key]++
+	return true, 0
+}
+
+func rateLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if limiter != nil {
+			if ok, retry := limiter.allow(clientIP(r)); !ok {
+				seconds := int(retry.Seconds()) + 1
+				if seconds < 1 {
+					seconds = 1
+				}
+				w.Header().Set("Retry-After", strconv.Itoa(seconds))
+				writeError(w, http.StatusTooManyRequests, "Too many requests, please try again later")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ── Logger ──────────────────────────────────────────────
@@ -248,27 +422,31 @@ func (l *Logger) Print(method, ip, action string) {
 	}
 }
 
-func getIP(r *http.Request) string {
-	if ip := r.Header.Get("X-Real-IP"); ip != "" {
-		return ip
+// clientIP only trusts proxy headers when the connection itself comes from the
+// loopback interface, so a directly reachable port cannot spoof its address.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
 	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i >= 0 {
-			return strings.TrimSpace(xff[:i])
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+			return v
 		}
-		return strings.TrimSpace(xff)
+		if v := r.Header.Get("X-Forwarded-For"); v != "" {
+			if i := strings.IndexByte(v, ','); i >= 0 {
+				return strings.TrimSpace(v[:i])
+			}
+			return strings.TrimSpace(v)
+		}
 	}
-	ip := r.RemoteAddr
-	if i := strings.LastIndex(ip, ":"); i >= 0 {
-		ip = ip[:i]
-	}
-	return ip
+	return host
 }
 
 func logMiddleware(next http.HandlerFunc, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if appLogger != nil {
-			appLogger.Print(r.Method, getIP(r), action)
+			appLogger.Print(r.Method, clientIP(r), action)
 		}
 		next(w, r)
 	}
@@ -276,31 +454,214 @@ func logMiddleware(next http.HandlerFunc, action string) http.HandlerFunc {
 
 // ── Handlers ─────────────────────────────────────────────
 
+type indexData struct {
+	Nonce string
+}
+
 func handleIndex(w http.ResponseWriter, r *http.Request) {
-	tmpl, err := template.ParseFiles("templates/index.html")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	if r.URL.Path != "/" {
+		writeError(w, http.StatusNotFound, "Not found")
 		return
 	}
+
+	tmpl, err := template.ParseFiles("templates/index.html")
+	if err != nil {
+		logDetail(r, "index template error: %s", err)
+		writeError(w, http.StatusInternalServerError, "Server error")
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	data := indexData{Nonce: nonceFrom(r)}
+
 	if appFooter == "" {
-		tmpl.Execute(w, nil)
+		if err := tmpl.Execute(w, data); err != nil {
+			logDetail(r, "index render error: %s", err)
+		}
 		return
 	}
 	var buf bytes.Buffer
-	tmpl.Execute(&buf, nil)
+	if err := tmpl.Execute(&buf, data); err != nil {
+		logDetail(r, "index render error: %s", err)
+		writeError(w, http.StatusInternalServerError, "Server error")
+		return
+	}
 	body := strings.Replace(buf.String(), "</body>", appFooter+"</body>", 1)
 	w.Write([]byte(body))
 }
 
+// allowedExtensions maps a client supplied extension onto a fixed, small set of
+// demuxer hints. An arbitrary extension would let an attacker aim FFmpeg at any
+// demuxer/decoder combination it ships.
+var allowedExtensions = map[string]string{
+	".png": ".png", ".jpg": ".jpg", ".jpeg": ".jpg", ".jpe": ".jpg",
+	".gif": ".gif", ".bmp": ".bmp", ".webp": ".webp", ".tif": ".tif", ".tiff": ".tif",
+	".heic": ".heic", ".heif": ".heif", ".avif": ".avif",
+	".mp4": ".mp4", ".m4v": ".mp4", ".mov": ".mov", ".mkv": ".mkv", ".webm": ".webm",
+	".avi": ".avi", ".mpg": ".mpg", ".mpeg": ".mpg",
+}
+
+func safeExtension(filename string) string {
+	if mapped, ok := allowedExtensions[strings.ToLower(filepath.Ext(filename))]; ok {
+		return mapped
+	}
+	return ".png"
+}
+
+type generateParams struct {
+	Content        string
+	Version        int
+	Threshold      int
+	XAspect        int
+	YAspect        int
+	PadL           int
+	PadR           int
+	Scale          int
+	TintBrightness int
+	ColorThreshold int
+	UsePattern     bool
+	UseColor       bool
+	UseColorTint   bool
+	Invert         bool
+}
+
+// intParam reads an optional integer form field and enforces [min, max].
+// A missing field yields def.
+func intParam(r *http.Request, name string, def, min, max int) (int, error) {
+	raw := strings.TrimSpace(r.FormValue(name))
+	if raw == "" {
+		return def, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("Invalid %s", name)
+	}
+	if value < min || value > max {
+		return 0, fmt.Errorf("%s must be between %d and %d", name, min, max)
+	}
+	return value, nil
+}
+
+func parseParams(r *http.Request) (generateParams, error) {
+	var p generateParams
+
+	p.Content = r.FormValue("content")
+	if p.Content == "" {
+		p.Content = "Attention Is All You Need."
+	}
+	if len(p.Content) > maxContentBytes {
+		return p, fmt.Errorf("content must not exceed %d bytes", maxContentBytes)
+	}
+
+	version, err := intParam(r, "qr_version", 0, 1, 40)
+	if err != nil {
+		return p, err
+	}
+	p.Version = oddVersion(version)
+	if p.Version > maxQRVersion {
+		return p, fmt.Errorf("qr_version must be between 1 and %d", maxQRVersion)
+	}
+
+	if p.Threshold, err = intParam(r, "threshold", 0, 0, 255); err != nil {
+		return p, err
+	}
+	if p.XAspect, err = intParam(r, "x_aspect", 0, 1, maxAspect); err != nil {
+		return p, err
+	}
+	if p.YAspect, err = intParam(r, "y_aspect", 0, 1, maxAspect); err != nil {
+		return p, err
+	}
+	if p.PadL, err = intParam(r, "pad_l", 0, 0, maxPadding); err != nil {
+		return p, err
+	}
+	if p.PadR, err = intParam(r, "pad_r", 0, 0, maxPadding); err != nil {
+		return p, err
+	}
+	if p.Scale, err = intParam(r, "scale", 1, 1, maxScale); err != nil {
+		return p, err
+	}
+	if p.TintBrightness, err = intParam(r, "tint_brightness", 0, 0, 255); err != nil {
+		return p, err
+	}
+	if p.ColorThreshold, err = intParam(r, "color_threshold", 0, 0, 255); err != nil {
+		return p, err
+	}
+
+	p.UsePattern = r.FormValue("use_pattern") == "true"
+	switch r.FormValue("mode") {
+	case "color":
+		p.UseColor = true
+	case "tint":
+		p.UseColorTint = true
+	case "invert":
+		p.Invert = true
+	}
+	return p, nil
+}
+
+// runToqart executes the encoder with a wall clock timeout and an address space
+// limit so that a single request cannot exhaust the host.
+func runToqart(ctx context.Context, args []string) ([]byte, error) {
+	if memLimitMB > 0 {
+		// ulimit -v is applied in the shell, then exec replaces it, so the PID
+		// that is killed on timeout is the encoder itself.
+		shellArgs := append([]string{
+			"-c", "ulimit -v \"$1\" || exit 1; shift; exec \"$@\"",
+			"toqart", strconv.Itoa(memLimitMB * 1024), toqartBinary,
+		}, args...)
+		return exec.CommandContext(ctx, "/bin/sh", shellArgs...).CombinedOutput()
+	}
+	return exec.CommandContext(ctx, toqartBinary, args...).CombinedOutput()
+}
+
+// extractRustError pulls the sanitized message of the last [ERROR] line emitted
+// by src/main.rs and removes the temporary upload path from it.
+func extractRustError(output []byte, tmpDir string) string {
+	message := ""
+	for _, line := range strings.Split(string(output), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[ERROR] ") {
+			message = strings.TrimPrefix(line, "[ERROR] ")
+		}
+	}
+	if message == "" {
+		message = "Invalid input"
+	}
+	if tmpDir != "" {
+		message = strings.ReplaceAll(message, tmpDir, "[upload]")
+	}
+	return truncate(message, 300)
+}
+
 func handleGenerate(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
+	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 
-	r.ParseMultipartForm(32 << 20)
+	// Bound the request body before anything is buffered or written to disk.
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	if err := r.ParseMultipartForm(multipartMemory); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge,
+				fmt.Sprintf("Upload too large (max %d MiB)", maxUploadBytes>>20))
+			return
+		}
+		writeError(w, http.StatusBadRequest, "Malformed upload")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
 
-	// ── Save uploaded file ──
+	// ── Validate parameters before any expensive work ──
+	params, err := parseParams(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	file, header, err := r.FormFile("image")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "Please select an image")
@@ -308,148 +669,156 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
+	// ── Concurrency guard ──
+	select {
+	case generateSlots <- struct{}{}:
+		defer func() { <-generateSlots }()
+	default:
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "Server is busy, please try again later")
+		return
+	}
+
 	tmpDir, err := os.MkdirTemp("", "toqart-upload-*")
 	if err != nil {
+		logDetail(r, "temp dir error: %s", err)
 		writeError(w, http.StatusInternalServerError, "Server error")
 		return
 	}
 	defer os.RemoveAll(tmpDir)
 
-	ext := filepath.Ext(header.Filename)
-	if ext == "" {
-		ext = ".png"
-	}
-	inputPath := filepath.Join(tmpDir, "input"+ext)
+	// Never trust the client extension: map it onto an allow list.
+	inputPath := filepath.Join(tmpDir, "input"+safeExtension(header.Filename))
 	dst, err := os.Create(inputPath)
 	if err != nil {
+		logDetail(r, "failed to create upload file: %s", err)
 		writeError(w, http.StatusInternalServerError, "Server error")
 		return
 	}
-	io.Copy(dst, file)
-	dst.Close()
+	if _, err := io.Copy(dst, file); err != nil {
+		dst.Close()
+		logDetail(r, "failed to store upload: %s", err)
+		writeError(w, http.StatusInternalServerError, "Server error")
+		return
+	}
+	if err := dst.Close(); err != nil {
+		logDetail(r, "failed to store upload: %s", err)
+		writeError(w, http.StatusInternalServerError, "Server error")
+		return
+	}
 
-	// ── Image pre-process & config ──
-	mode := r.FormValue("mode")
-	if mode == "invert" {
+	// ── Image pre-process ──
+	if params.Invert {
 		if err := invertImage(inputPath); err != nil {
-			writeError(w, http.StatusInternalServerError, "Image invert failed: "+err.Error())
+			logDetail(r, "image invert failed: %s", err)
+			writeError(w, http.StatusBadRequest, "Image invert failed")
 			return
 		}
-	}
-
-	// ── Parse config ──
-	content := r.FormValue("content")
-	if content == "" {
-		content = "Attention Is All You Need."
-	}
-
-	version := oddVersion(atoi(r.FormValue("qr_version")))
-	threshold := atoi(r.FormValue("threshold"))
-	usePattern := r.FormValue("use_pattern")
-	xAspect := atoi(r.FormValue("x_aspect"))
-	yAspect := atoi(r.FormValue("y_aspect"))
-	padL := atoi(r.FormValue("pad_l"))
-	padR := atoi(r.FormValue("pad_r"))
-	scale := atoi(r.FormValue("scale"))
-	tintBrightness := atoi(r.FormValue("tint_brightness"))
-	colorThreshold := atoi(r.FormValue("color_threshold"))
-
-	useColor := "false"
-	useColorTint := "false"
-	invert := "false"
-	switch mode {
-	case "color":
-		useColor = "true"
-	case "tint":
-		useColorTint = "true"
-	case "invert":
-		invert = "true"
 	}
 
 	// ── Build & run toqart ──
 	outDir := filepath.Join(tmpDir, "output")
 	args := []string{
-		"--content", content,
+		"--content", params.Content,
 		"--output-path", outDir,
 	}
-	if usePattern == "true" {
+	if params.UsePattern {
 		args = append(args, "--use-pattern", "true")
 	}
-	if useColor == "true" {
+	if params.UseColor {
 		args = append(args, "--color", "true")
-		if colorThreshold > 0 {
-			args = append(args, "--color-threshold", strconv.Itoa(colorThreshold))
+		if params.ColorThreshold > 0 {
+			args = append(args, "--color-threshold", strconv.Itoa(params.ColorThreshold))
 		}
 	}
-	if useColorTint == "true" {
+	if params.UseColorTint {
 		args = append(args, "--color-tint", "true")
-		if tintBrightness > 0 {
-			args = append(args, "--tint-brightness", strconv.Itoa(tintBrightness))
+		if params.TintBrightness > 0 {
+			args = append(args, "--tint-brightness", strconv.Itoa(params.TintBrightness))
 		}
 	}
-	if version > 0 {
-		args = append(args, "--qr-version", strconv.Itoa(version))
+	if params.Version > 0 {
+		args = append(args, "--qr-version", strconv.Itoa(params.Version))
 	}
-	if threshold >= 0 && threshold <= 255 {
-		args = append(args, "--threshold", strconv.Itoa(threshold))
+	args = append(args, "--threshold", strconv.Itoa(params.Threshold))
+	if params.XAspect > 0 {
+		args = append(args, "--x-aspect", strconv.Itoa(params.XAspect))
 	}
-	if xAspect > 0 {
-		args = append(args, "--x-aspect", strconv.Itoa(xAspect))
+	if params.YAspect > 0 {
+		args = append(args, "--y-aspect", strconv.Itoa(params.YAspect))
 	}
-	if yAspect > 0 {
-		args = append(args, "--y-aspect", strconv.Itoa(yAspect))
-	}
-	if padL >= 0 {
-		args = append(args, "--pad-l", strconv.Itoa(padL))
-	}
-	if padR >= 0 {
-		args = append(args, "--pad-r", strconv.Itoa(padR))
-	}
+	args = append(args, "--pad-l", strconv.Itoa(params.PadL))
+	args = append(args, "--pad-r", strconv.Itoa(params.PadR))
 	args = append(args, inputPath)
 
-	output, err := exec.Command(toqartBinary, args...).CombinedOutput()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError,
-			fmt.Sprintf("toqart execution failed:\n%s\n%s", string(output), err))
+	// A timeout of 0 disables the deadline instead of expiring immediately.
+	ctx := r.Context()
+	var cancel context.CancelFunc
+	if generateTimeout > 0 {
+		ctx, cancel = context.WithTimeout(ctx, generateTimeout)
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
+	}
+	defer cancel()
+
+	output, runErr := runToqart(ctx, args)
+	if runErr != nil {
+		var exitErr *exec.ExitError
+		exitCode := -1
+		if errors.As(runErr, &exitErr) {
+			exitCode = exitErr.ExitCode()
+		}
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			logDetail(r, "toqart timed out after %s", generateTimeout)
+			writeError(w, http.StatusGatewayTimeout, "QR generation timed out, please try a smaller input")
+		case exitCode == toqartInvalidInputExitCode:
+			logDetail(r, "toqart rejected input: %s", truncate(string(output), 2000))
+			writeError(w, http.StatusBadRequest, extractRustError(output, tmpDir))
+		default:
+			logDetail(r, "toqart failed (exit=%d): %s", exitCode, truncate(string(output), 2000))
+			writeError(w, http.StatusInternalServerError, "QR generation failed")
+		}
 		return
 	}
 
 	resultFile, err := findFirstPNG(outDir)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError,
-			fmt.Sprintf("No QR code image found\nbinary output: %s\n", string(output)))
+		logDetail(r, "no QR image produced: %s (output: %s)", err, truncate(string(output), 1000))
+		writeError(w, http.StatusInternalServerError, "QR generation failed")
 		return
 	}
 
 	// ── Post-process: scale ──
-	if scale > 1 {
-		resultFile, err = scaleImage(resultFile, scale)
+	if params.Scale > 1 {
+		resultFile, err = scaleImage(resultFile, params.Scale)
 		if err != nil {
+			logDetail(r, "image scale failed: %s", err)
 			writeError(w, http.StatusInternalServerError, "Image scale failed")
 			return
 		}
 	}
 
 	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
 
 	now := time.Now()
 	flag := 0
 	var val int
-	if invert == "true" {
+	if params.Invert {
 		flag = 4
-	} else if useColor == "true" {
+	} else if params.UseColor {
 		flag = 2
-		val = colorThreshold
-	} else if useColorTint == "true" {
+		val = params.ColorThreshold
+	} else if params.UseColorTint {
 		flag = 1
-		val = tintBrightness
+		val = params.TintBrightness
 	}
 	fname := fmt.Sprintf("toqart_%02d%02d_%02d%02d%02d_%02d_%04d_%d%s_%04d.png",
 		now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second(),
-		version, threshold, flag, boolFlag(usePattern), val,
+		params.Version, params.Threshold, flag, boolFlag(r.FormValue("use_pattern")), val,
 	)
-	w.Header().Set("Content-Disposition",
-		fmt.Sprintf(`inline; filename="%s"`, fname))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", fname))
 	http.ServeFile(w, r, resultFile)
 }
 

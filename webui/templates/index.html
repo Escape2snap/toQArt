@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>toQArt WebUI</title>
-<script>
+<script nonce="{{.Nonce}}">
 (function(){var t=localStorage.getItem('toqart-theme')||'auto';if(t==='auto')t=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)})()
 </script>
 <style>
@@ -402,7 +402,7 @@ h1 { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
   <div class="toast" id="toast"></div>
 </div>
 
-<script>
+<script nonce="{{.Nonce}}">
 // ── State ──
 let currentFile = null;
 let sourceImage = null;

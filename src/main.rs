@@ -8,9 +8,11 @@ use fuqr::{
 use image::{ImageBuffer, Rgb};
 use ffmpeg::software::scaling::{context::Context, flag::Flags};
 use ffmpeg_next as ffmpeg;
+use std::fmt;
 use std::io::{self, BufRead};
 use std::path::Path;
 use std::fs;
+use std::panic;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +49,74 @@ struct PathConfig {
 }
 
 const FPS: u32 = 5;
+
+/// Exit code used for invalid user input; the WebUI maps it to HTTP 400.
+const EXIT_INVALID_INPUT: i32 = 2;
+/// Exit code used for runtime failures.
+const EXIT_FAILURE: i32 = 1;
+/// Highest QR version accepted by fuqr (version 41 indexes out of bounds inside the crate).
+const MAX_QR_VERSION: usize = 40;
+/// Upper bound for the aspect ratio operands; the effective constraint is checked as a ratio.
+const MAX_ASPECT: usize = 1_000_000;
+/// Upper bound for the QR content, keeps the command line and the QR payload bounded.
+const MAX_CONTENT_BYTES: usize = 4_000;
+
+/// Distinguishes invalid input (exit code 2) from internal failures (exit code 1).
+#[derive(Debug)]
+enum AppError {
+    Invalid(String),
+    Internal(String),
+}
+
+impl AppError {
+    fn invalid<S: Into<String>>(msg: S) -> Self {
+        AppError::Invalid(msg.into())
+    }
+
+    fn internal<S: Into<String>>(msg: S) -> Self {
+        AppError::Internal(msg.into())
+    }
+}
+
+impl fmt::Display for AppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AppError::Invalid(msg) | AppError::Internal(msg) => write!(f, "{}", msg),
+        }
+    }
+}
+
+impl std::error::Error for AppError {}
+
+/// Validates every user controlled value before it is used for allocation or indexing.
+fn validate_qart_config(qart: &QArtConfig) -> Result<(), AppError> {
+    if qart.qr_version < 1 || qart.qr_version > MAX_QR_VERSION {
+        return Err(AppError::invalid(format!(
+            "qr_version must be between 1 and {} (got {})",
+            MAX_QR_VERSION, qart.qr_version
+        )));
+    }
+    if qart.x_aspect < 1 || qart.x_aspect > MAX_ASPECT {
+        return Err(AppError::invalid(format!(
+            "x_aspect must be between 1 and {} (got {})",
+            MAX_ASPECT, qart.x_aspect
+        )));
+    }
+    if qart.y_aspect < 1 || qart.y_aspect > MAX_ASPECT {
+        return Err(AppError::invalid(format!(
+            "y_aspect must be between 1 and {} (got {})",
+            MAX_ASPECT, qart.y_aspect
+        )));
+    }
+    if qart.content.len() > MAX_CONTENT_BYTES {
+        return Err(AppError::invalid(format!(
+            "content is too long: {} bytes (max {} bytes)",
+            qart.content.len(),
+            MAX_CONTENT_BYTES
+        )));
+    }
+    Ok(())
+}
 
 fn get_default_config() -> Config {
     Config {
@@ -258,61 +328,92 @@ fn show_help() {
 }
 
 fn main() {
+    // Never leak panic payloads, absolute build paths or process ids to callers.
+    panic::set_hook(Box::new(|info| {
+        let location = match info.location() {
+            Some(loc) => {
+                let file = Path::new(loc.file())
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("unknown");
+                format!("{}:{}", file, loc.line())
+            }
+            None => "unknown".to_string(),
+        };
+        eprintln!(
+            "[ERROR] Internal error (panic at {}). Please report this issue.",
+            location
+        );
+    }));
+
+    match panic::catch_unwind(run) {
+        Ok(Ok(())) => {}
+        Ok(Err(AppError::Invalid(msg))) => {
+            eprintln!("[ERROR] {}", msg);
+            std::process::exit(EXIT_INVALID_INPUT);
+        }
+        Ok(Err(AppError::Internal(msg))) => {
+            eprintln!("[ERROR] {}", msg);
+            std::process::exit(EXIT_FAILURE);
+        }
+        Err(_) => std::process::exit(EXIT_FAILURE),
+    }
+}
+
+fn run() -> Result<(), AppError> {
     // Check for command line arguments
     let args: Vec<String> = std::env::args().collect();
-    
+
     if args.len() > 1 {
         match args[1].as_str() {
             "--help" => {
                 show_help();
-                return;
+                return Ok(());
             }
             "--create-config" => {
                 if let Err(e) = create_config() {
-                    eprintln!("[ERROR] Failed to create config: {}", e);
-                    std::process::exit(1);
+                    return Err(AppError::internal(format!("Failed to create config: {}", e)));
                 }
-                return;
+                return Ok(());
             }
             _ => {}
         }
     }
-    
+
     // Try to parse CLI arguments
     let mut config: Config = match parse_cli_args(&args) {
-        Ok((_, cfg)) => {
-            // If we have CLI arguments for input path, use them
-            cfg
-        }
+        Ok((_, cfg)) => cfg,
         Err(e) => {
             if e == "help" {
                 show_help();
-                return;
+                return Ok(());
             } else if e == "create-config" {
                 if let Err(err) = create_config() {
-                    eprintln!("[ERROR] Failed to create config: {}", err);
-                    std::process::exit(1);
+                    return Err(AppError::internal(format!("Failed to create config: {}", err)));
                 }
-                return;
+                return Ok(());
             } else {
-                eprintln!("[ERROR] {}", e);
-                println!("Use --help for usage information");
-                std::process::exit(1);
+                return Err(AppError::invalid(format!(
+                    "{} (use --help for usage information)",
+                    e
+                )));
             }
         }
     };
-    
+
     // Try to load and merge with toqart.toml if it exists
     if let Ok(config_content) = fs::read_to_string("toqart.toml") {
         if let Ok(file_config) = toml::from_str::<Config>(&config_content) {
-            // Only override with file config if input_path wasn't specified via CLI
             if args.len() == 1 || args.iter().all(|a| !a.starts_with("--") && !a.ends_with(".mp4") && !a.ends_with(".avi") && !a.ends_with(".mov") && !a.ends_with(".mkv")) {
                 config = file_config;
                 println!("[OK] Configuration loaded from toqart.toml");
             }
         }
     }
-    
+
+    // Reject out-of-range parameters before any allocation or indexing happens.
+    validate_qart_config(&config.qart)?;
+
     // Extract configuration values
     let use_pattern = config.qart.use_pattern;
     let use_color = config.qart.use_color;
@@ -326,51 +427,86 @@ fn main() {
     let color_threshold = config.qart.color_threshold;
     let use_color_tint = config.qart.use_color_tint;
     let tint_brightness = config.qart.tint_brightness;
-    
-    // Calculate dimensions
+
+    // Calculate dimensions with checked arithmetic: hostile input must not wrap
+    // around and turn into a multi-gigabyte allocation or an endless loop.
     let qr_width = qr_version * 4 + 17;
-    let img_width = qr_width - (pad_l + pad_r);
-    let img_height = ((img_width * y_aspect) / x_aspect) | 1;
-    let diff = qr_width.saturating_sub(img_height as usize);
+    let pad_total = pad_l
+        .checked_add(pad_r)
+        .ok_or_else(|| AppError::invalid("pad_l + pad_r is too large"))?;
+    let img_width = qr_width
+        .checked_sub(pad_total)
+        .filter(|width| *width >= 1)
+        .ok_or_else(|| {
+            AppError::invalid(format!(
+                "pad_l + pad_r ({}) must be smaller than the QR width ({})",
+                pad_total, qr_width
+            ))
+        })?;
+    let img_height = img_width
+        .checked_mul(y_aspect)
+        .ok_or_else(|| AppError::invalid("y_aspect is too large"))?
+        / x_aspect;
+    if img_height < 1 || img_height > qr_width {
+        return Err(AppError::invalid(format!(
+            "aspect ratio x_aspect={} / y_aspect={} produces an image height of {} pixels, which must be between 1 and {} (the QR width)",
+            x_aspect, y_aspect, img_height, qr_width
+        )));
+    }
+    let img_height = img_height | 1;
+    let diff = qr_width.saturating_sub(img_height);
     let pad_t = diff / 2;
     let pad_b = diff - pad_t;
-    
+
     let video_path = if config.path.input_path.is_empty() {
         println!("[INFO] Please enter the video file path:");
         let stdin = io::stdin();
         let mut video_path = String::new();
-        stdin.lock().read_line(&mut video_path).expect("Failed to read input");
+        stdin
+            .lock()
+            .read_line(&mut video_path)
+            .map_err(|e| AppError::internal(format!("Failed to read input: {}", e)))?;
         video_path.trim().to_string()
     } else {
         config.path.input_path.clone()
     };
-    
+
     let output_dir = &config.path.output_path;
-    
-    ffmpeg::init().unwrap();
+    if output_dir.is_empty() {
+        return Err(AppError::invalid("output_path must not be empty"));
+    }
+
+    ffmpeg::init().map_err(|e| AppError::internal(format!("Failed to initialize FFmpeg: {}", e)))?;
     ffmpeg::log::set_level(ffmpeg::log::Level::Warning);
-    fs::create_dir_all(output_dir).expect("Failed to create output directory");
-    
+    fs::create_dir_all(output_dir).map_err(|e| {
+        AppError::internal(format!(
+            "Failed to create output directory '{}': {}",
+            output_dir, e
+        ))
+    })?;
+
     let source_filename = Path::new(&video_path)
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or("output");
 
-    let mut format_context = ffmpeg::format::input(&video_path).unwrap_or_else(|_| {
-        panic!("Unable to open video file: {}", video_path);
-    });
+    let mut format_context = ffmpeg::format::input(&video_path).map_err(|e| {
+        AppError::invalid(format!("Unable to open media file '{}': {}", video_path, e))
+    })?;
 
     let stream = format_context
         .streams()
         .best(ffmpeg::media::Type::Video)
-        .ok_or(ffmpeg::Error::StreamNotFound)
-        .unwrap();
+        .ok_or_else(|| AppError::invalid("No video stream found in the input file"))?;
 
     let video_stream_index = stream.index();
-    
-    let decoder_context =
-        ffmpeg::codec::context::Context::from_parameters(stream.parameters()).unwrap();
-    let mut decoder = decoder_context.decoder().video().unwrap();
+
+    let decoder_context = ffmpeg::codec::context::Context::from_parameters(stream.parameters())
+        .map_err(|e| AppError::invalid(format!("Unsupported media file: {}", e)))?;
+    let mut decoder = decoder_context
+        .decoder()
+        .video()
+        .map_err(|e| AppError::invalid(format!("No decodable video stream: {}", e)))?;
 
     let mut scaler = Context::get(
         decoder.format(),
@@ -381,22 +517,24 @@ fn main() {
         img_height as u32,
         Flags::BILINEAR,
     )
-    .unwrap();
+    .map_err(|e| AppError::invalid(format!("Failed to create the scaler: {}", e)))?;
 
     let nth_frame = 30 / FPS;
     let mut frame_index = 0;
 
-    let mut receive_and_process = |decoder: &mut ffmpeg::decoder::Video| {
+    let mut receive_and_process = |decoder: &mut ffmpeg::decoder::Video| -> Result<(), AppError> {
         let mut decoded = ffmpeg::frame::Video::empty();
         while decoder.receive_frame(&mut decoded).is_ok() {
             if frame_index % nth_frame == 0 {
                 let mut rgb_frame = ffmpeg::frame::Video::empty();
-                scaler.run(&decoded, &mut rgb_frame).unwrap();
+                scaler
+                    .run(&decoded, &mut rgb_frame)
+                    .map_err(|e| AppError::internal(format!("Failed to scale a frame: {}", e)))?;
                 save_qr_frame(
-                    rgb_frame.data(0), 
-                    rgb_frame.stride(0), 
-                    frame_index, 
-                    output_dir, 
+                    rgb_frame.data(0),
+                    rgb_frame.stride(0),
+                    frame_index,
+                    output_dir,
                     source_filename,
                     use_pattern,
                     use_color,
@@ -415,24 +553,48 @@ fn main() {
                     qr_width,
                     threshold,
                     &qr_content,
-                );
+                )?;
             }
             frame_index += 1;
         }
+        Ok(())
     };
 
     for (stream, packet) in format_context.packets() {
         if stream.index() != video_stream_index {
             continue;
         }
-        decoder.send_packet(&packet).unwrap();
-        receive_and_process(&mut decoder);
+        match decoder.send_packet(&packet) {
+            Ok(()) => {}
+            // EAGAIN (11): the decoder is full, draining it below will make room.
+            Err(ffmpeg::Error::Other { errno: 11 }) => {}
+            Err(e) => {
+                return Err(AppError::internal(format!(
+                    "Failed to send a packet to the decoder: {}",
+                    e
+                )));
+            }
+        }
+        receive_and_process(&mut decoder)?;
     }
-    
-    decoder.send_eof().unwrap();
-    receive_and_process(&mut decoder);
-    
-    println!("[INFO] Processing completed! QR code images have been saved to: {}", output_dir);
+
+    match decoder.send_eof() {
+        Ok(()) => {}
+        Err(ffmpeg::Error::Eof) | Err(ffmpeg::Error::Other { errno: 11 }) => {}
+        Err(e) => {
+            return Err(AppError::internal(format!(
+                "Failed to flush the decoder: {}",
+                e
+            )));
+        }
+    }
+    receive_and_process(&mut decoder)?;
+
+    println!(
+        "[INFO] Processing completed! QR code images have been saved to: {}",
+        output_dir
+    );
+    Ok(())
 }
 
 fn save_qr_frame(
@@ -458,9 +620,22 @@ fn save_qr_frame(
     qr_width: usize,
     threshold: u8,
     qr_content: &str,
-) {
+) -> Result<(), AppError> {
     let mut weights = vec![WeightPixel::new(false, 0); qr_width * qr_width];
     let mut colors = vec![(0u8, 0u8, 0u8, 0u8); qr_width * qr_width];
+
+    // Defensive check: a decoder may hand out a smaller buffer than requested.
+    let required = img_height
+        .saturating_sub(1)
+        .saturating_mul(frame_stride)
+        .saturating_add(img_width.saturating_mul(3));
+    if frame.len() < required {
+        return Err(AppError::internal(format!(
+            "decoded frame is too small: {} bytes available, {} required",
+            frame.len(),
+            required
+        )));
+    }
     
     for y in 0..img_height {
         for x in 0..img_width {
@@ -492,7 +667,12 @@ fn save_qr_frame(
         .strict_version(true)
         .strict_ecl(true);
 
-    let qr_code = generate_qart(qr_content, &qr_options, &weights).unwrap();
+    let qr_code = generate_qart(qr_content, &qr_options, &weights).map_err(|e| {
+        AppError::invalid(format!(
+            "content cannot be encoded in QR version {}: {:?}",
+            qr_version, e
+        ))
+    })?;
 
     let margin = 2;
     let out_width = qr_width + 2 * margin;
@@ -574,4 +754,6 @@ fn save_qr_frame(
     img_buf.save(&filepath).unwrap_or_else(|e| {
         eprintln!("[ERROR] Failed to save file {}: {}", filepath, e);
     });
+
+    Ok(())
 }
