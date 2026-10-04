@@ -36,6 +36,9 @@ const (
 	maxScale        = 20       // matches the scale control of the WebUI
 	maxPadding      = 100      // matches pad_l / pad_r
 	maxAspect       = 100_000  // matches x_aspect / y_aspect
+	// Upper bound for the Go side pre-processing: a small PNG can decode into a
+	// huge RGBA buffer (decompression bomb), so the pixel count is checked first.
+	maxInvertPixels = 40_000_000 // ~160 MiB as RGBA
 
 	// Exit code used by src/main.rs for invalid user input.
 	toqartInvalidInputExitCode = 2
@@ -195,8 +198,21 @@ func invertImage(path string) error {
 	if err != nil {
 		return err
 	}
+	defer f.Close()
+
+	// Check the header first: decoding a decompression bomb would exhaust memory.
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxInvertPixels {
+		return fmt.Errorf("image is too large to invert: %dx%d", cfg.Width, cfg.Height)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+
 	src, _, err := image.Decode(f)
-	f.Close()
 	if err != nil {
 		return err
 	}
