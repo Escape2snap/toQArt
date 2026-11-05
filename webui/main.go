@@ -471,7 +471,20 @@ func logMiddleware(next http.HandlerFunc, action string) http.HandlerFunc {
 // ── Handlers ─────────────────────────────────────────────
 
 type indexData struct {
-	Nonce string
+	Nonce     string
+	BuildTime string
+}
+
+// displayBuildTime turns the ldflags timestamp into a compact, readable form for
+// the page footer. Unexpected formats are passed through unchanged.
+func displayBuildTime() string {
+	if buildTime == "" {
+		return ""
+	}
+	if t, err := time.Parse("20060102_150405", buildTime); err == nil {
+		return t.Format("2006-01-02 15:04")
+	}
+	return buildTime
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -488,7 +501,7 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	data := indexData{Nonce: nonceFrom(r)}
+	data := indexData{Nonce: nonceFrom(r), BuildTime: displayBuildTime()}
 
 	if appFooter == "" {
 		if err := tmpl.Execute(w, data); err != nil {
@@ -596,7 +609,7 @@ func parseParams(r *http.Request) (generateParams, error) {
 	if p.Scale, err = intParam(r, "scale", 1, 1, maxScale); err != nil {
 		return p, err
 	}
-	if p.TintBrightness, err = intParam(r, "tint_brightness", 0, 0, 255); err != nil {
+	if p.TintBrightness, err = intParam(r, "tint_brightness", 64, 0, 255); err != nil {
 		return p, err
 	}
 	if p.ColorThreshold, err = intParam(r, "color_threshold", 0, 0, 255); err != nil {
@@ -742,16 +755,16 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "--use-pattern", "true")
 	}
 	if params.UseColor {
-		args = append(args, "--color", "true")
-		if params.ColorThreshold > 0 {
-			args = append(args, "--color-threshold", strconv.Itoa(params.ColorThreshold))
-		}
+		args = append(args,
+			"--color", "true",
+			"--color-threshold", strconv.Itoa(params.ColorThreshold),
+		)
 	}
 	if params.UseColorTint {
-		args = append(args, "--color-tint", "true")
-		if params.TintBrightness > 0 {
-			args = append(args, "--tint-brightness", strconv.Itoa(params.TintBrightness))
-		}
+		args = append(args,
+			"--color-tint", "true",
+			"--tint-brightness", strconv.Itoa(params.TintBrightness),
+		)
 	}
 	if params.Version > 0 {
 		args = append(args, "--qr-version", strconv.Itoa(params.Version))

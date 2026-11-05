@@ -2,621 +2,307 @@
 <html lang="zh-Hans">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>toQArt WebUI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>toQArt · 二维码艺术工坊</title>
+<meta name="description" content="上传图片，生成带有自定义内容的二维码。">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
 <script nonce="{{.Nonce}}">
-(function(){var t=localStorage.getItem('toqart-theme')||'auto';if(t==='auto')t=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)})()
+(function(){try{var p=localStorage.getItem('toqart-theme')||'auto';var dark=p==='dark'||(p==='auto'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',dark?'dark':'light')}catch(e){}})();
 </script>
-<style>
-/* ── Reset & Base ── */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-:root {
-  --bg: oklch(0.95 0.01 315);
-  --text: oklch(0.25 0.02 315);
-  --card-bg: #fff;
-  --card-shadow: 0 1px 3px rgba(0,0,0,0.08);
-  --border: rgba(0,0,0,0.1);
-  --border-soft: rgba(0,0,0,0.08);
-  --border-canvas: rgba(0,0,0,0.08);
-  --accent: oklch(0.7 0.14 315);
-  --accent-hover: oklch(0.9 0.05 315);
-  --success: oklch(0.65 0.14 150);
-  --text-secondary: oklch(0.5 0.08 315);
-  --text-hint: oklch(0.6 0.04 315);
-  --text-label: oklch(0.35 0.03 315);
-  --input-bg: #fff;
-  --btn-secondary-bg: oklch(0.95 0.025 315);
-  --btn-secondary-text: oklch(0.25 0.02 315);
-  --btn-secondary-hover: oklch(0.9 0.05 315);
-  --error-bg: oklch(0.95 0.05 25);
-  --error-border: oklch(0.85 0.08 25);
-  --error-text: oklch(0.55 0.18 25);
-  --toast-bg: oklch(0.25 0.02 315);
-  --toast-text: #fff;
-  --mode-bg: transparent;
-  --section-divider: rgba(0,0,0,0.08);
-  --section-label: oklch(0.6 0.04 315);
-}
-[data-theme="dark"] {
-  --bg: oklch(0.16 0.014 315);
-  --text: oklch(0.85 0.025 315);
-  --card-bg: oklch(0.23 0.015 315);
-  --card-shadow: 0 1px 3px rgba(0,0,0,0.3);
-  --border: rgba(255,255,255,0.1);
-  --border-soft: rgba(255,255,255,0.08);
-  --border-canvas: rgba(255,255,255,0.08);
-  --accent: oklch(0.75 0.14 315);
-  --accent-hover: oklch(0.38 0.04 315);
-  --success: oklch(0.7 0.14 150);
-  --text-secondary: oklch(0.65 0.05 315);
-  --text-hint: oklch(0.5 0.04 315);
-  --text-label: oklch(0.8 0.025 315);
-  --input-bg: oklch(0.28 0.02 315);
-  --btn-secondary-bg: oklch(0.33 0.035 315);
-  --btn-secondary-text: oklch(0.85 0.02 315);
-  --btn-secondary-hover: oklch(0.38 0.04 315);
-  --error-bg: oklch(0.3 0.08 25);
-  --error-border: oklch(0.4 0.12 25);
-  --error-text: oklch(0.75 0.14 25);
-  --toast-bg: oklch(0.95 0.01 315);
-  --toast-text: oklch(0.25 0.02 315);
-  --mode-bg: oklch(0.33 0.035 315);
-  --section-divider: rgba(255,255,255,0.08);
-  --section-label: oklch(0.5 0.04 315);
-}
-
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background: var(--bg); color: var(--text); min-height: 100vh;
-}
-.container { max-width: 960px; margin: 0 auto; padding: 40px 20px; }
-h1 { font-size: 28px; font-weight: 700; margin-bottom: 4px; }
-.subtitle { color: var(--text-secondary); font-size: 14px; margin-bottom: 8px; }
-.theme-row { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; }
-.theme-label { font-size: 12px; font-weight: 600; color: var(--section-label); text-transform: uppercase; letter-spacing: 0.5px; }
-.theme-row select {
-  padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
-  font-size: 13px; background: var(--card-bg); color: var(--text);
-  outline: none; cursor: pointer;
-}
-
-/* ── Card ── */
-.card {
-  background: var(--card-bg); border-radius: 16px; padding: 28px;
-  margin-bottom: 20px; box-shadow: var(--card-shadow);
-}
-.card-title { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
-
-/* ── Upload Zone ── */
-.upload-zone {
-  border: 2px dashed var(--border-soft); border-radius: 12px;
-  padding: 40px 20px; text-align: center; cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-}
-.upload-zone:hover, .upload-zone.dragover {
-  border-color: var(--accent); background: var(--accent-hover);
-}
-.upload-zone.has-image { border-style: solid; border-color: var(--success); padding: 16px; }
-.upload-icon { font-size: 40px; margin-bottom: 8px; }
-.upload-text { color: var(--text-secondary); font-size: 14px; }
-.upload-text strong { color: var(--accent); }
-.upload-hint { font-size: 12px; color: var(--text-hint); margin-top: 4px; }
-.file-info { font-size: 13px; color: var(--success); margin-top: 8px; }
-
-/* ── Preview Side-by-Side ── */
-.preview-row { display: flex; gap: 16px; align-items: flex-start; justify-content: center; }
-.preview-col { flex: 1; min-width: 0; text-align: center; }
-.preview-label {
-  font-size: 12px; font-weight: 600; color: var(--text-secondary);
-  margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;
-}
-.preview-col img, .preview-col canvas {
-  max-width: 100%; max-height: 300px; border-radius: 8px;
-  display: block; margin: 0 auto; background: var(--card-bg);
-}
-.preview-col canvas { border: 1px solid var(--border-canvas); }
-
-/* ── Config Grid ── */
-.config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.config-grid .full { grid-column: 1 / -1; }
-.config-item label {
-  display: block; font-size: 13px; font-weight: 500;
-  margin-bottom: 4px; color: var(--text-label);
-}
-.config-item label .hint { font-weight: 400; color: var(--text-hint); }
-.config-item input:not([type="checkbox"]):not([type="range"]),
-.config-item select {
-  width: 100%; padding: 8px 12px; border: 1px solid var(--border); background: var(--input-bg); color: var(--text);
-  border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s;
-}
-.config-item input:focus, .config-item select:focus {
-  border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.config-item input[type="checkbox"] { accent-color: var(--accent); }
-
-.mode-group {
-  grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap;
-  padding: 4px 0;
-}
-.mode-group input[type="radio"] { display: none; }
-.mode-group label {
-  padding: 6px 16px; border-radius: 8px; border: 1px solid var(--border);
-  cursor: pointer; font-size: 13px; color: var(--text-label); transition: all 0.15s; background: var(--mode-bg);
-  user-select: none;
-}
-.mode-group input[type="radio"]:checked + label {
-  border-color: var(--accent); background: var(--accent-hover); color: var(--accent); font-weight: 600;
-}
-
-.config-item.checkbox-row {
-  display: flex; align-items: center; gap: 8px;
-}
-.config-item.checkbox-row label { margin-bottom: 0; cursor: pointer; }
-.slider-row { display: flex; align-items: center; gap: 12px; }
-.slider-row label { min-width: 120px; flex-shrink: 0; }
-.slider-row input[type="range"] { flex: 1; accent-color: var(--accent); }
-.slider-val {
-  min-width: 32px; text-align: center; font-weight: 600; color: var(--accent);
-  font-size: 14px;
-}
-.section-divider {
-  grid-column: 1 / -1; border: none; border-top: 1px solid var(--section-divider);
-  margin: 4px 0;
-}
-.section-label {
-  grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--section-label);
-  text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0;
-}
-
-/* ── Buttons ── */
-.submit-row { text-align: center; margin-top: 8px; }
-.btn {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 12px 36px; border: none; border-radius: 12px;
-  font-size: 16px; font-weight: 600; cursor: pointer;
-  transition: opacity 0.2s, transform 0.1s;
-}
-.btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:hover { opacity: 0.9; }
-.btn-primary:active { transform: scale(0.97); }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: var(--btn-secondary-bg); color: var(--btn-secondary-text); padding: 10px 24px; font-size: 14px; }
-.btn-secondary:hover { background: var(--btn-secondary-hover); }
-
-/* ── Result ── */
-.result-card { display: none; }
-.result-card.show { display: block; margin-top: 24px; }
-.result-card img {
-  max-width: 100%; max-height: 500px; border-radius: 8px;
-  display: block; margin: 0 auto;
-}
-.result-actions {
-  display: flex; gap: 12px; justify-content: center; margin-top: 16px; flex-wrap: wrap;
-}
-
-/* ── Loading ── */
-.loading { text-align: center; padding: 40px; display: none; }
-.loading.show { display: block; }
-.spinner {
-  width: 40px; height: 40px; border: 4px solid var(--border-canvas);
-  border-top-color: var(--accent); border-radius: 50%;
-  animation: spin 0.8s linear infinite; margin: 0 auto 12px;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* ── Error & Toast ── */
-.error-msg {
-  background: var(--error-bg); border: 1px solid var(--error-border); border-radius: 8px;
-  padding: 12px 16px; color: var(--error-text); font-size: 14px;
-  display: none; white-space: pre-wrap;
-}
-.error-msg.show { display: block; }
-.toast {
-  position: fixed; bottom: 24px; left: 50%;
-  transform: translateX(-50%) translateY(80px);
-  background: var(--toast-bg); color: var(--toast-text); padding: 10px 24px; border-radius: 10px;
-  font-size: 14px; font-weight: 500; opacity: 0;
-  transition: opacity 0.25s, transform 0.25s;
-  pointer-events: none; z-index: 999;
-}
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-/* ── Footer ── */
-.footer {
-  text-align: center;
-  padding: 20px;
-  font-size: 12px;
-  color: var(--text-hint);
-}
-.footer a {
-  color: var(--text-hint);
-  text-decoration: none;
-  transition: color 0.15s;
-}
-.footer a:hover {
-  color: var(--accent);
-}
-
-/* ── Responsive ── */
-@media (max-width: 640px) {
-  .config-grid { grid-template-columns: 1fr; }
-  .preview-row { flex-direction: column; }
-  .container { padding: 20px 12px; }
-  .card { padding: 20px; }
-}
-</style>
 </head>
 <body>
-<div class="container">
-  <h1>toQArt WebUI</h1>
-  <p class="subtitle">将图片生成为带有自定义内容的 QR 码</p>
+<div class="page">
 
-	<div class="theme-row">
-	  <span class="theme-label">Theme</span>
-	  <select id="themeSelect">
-	    <option value="auto">Auto</option>
-	    <option value="light">Light</option>
-	    <option value="dark">Dark</option>
-	  </select>
-	</div>
-
-  <!-- Step 1: Upload -->
-  <div class="card">
-    <div class="card-title">1. 上传图片</div>
-    <div class="upload-zone" id="uploadZone">
-      <div id="uploadPlaceholder">
-        <div class="upload-icon">🖼️</div>
-        <div class="upload-text">拖拽图片到此处，或 <strong>点击选择</strong></div>
-        <div class="upload-hint">支持 PNG、JPEG 等格式</div>
+  <header class="navbar card-base">
+    <a class="brand btn-plain scale-animation" href="./" aria-label="toQArt 首页">
+      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+        <path d="M14 14h3.5v3.5H14z"/>
+        <path d="M20.5 14v2M14 20.5h2M19 19h2.5v2.5"/>
+      </svg>
+      <span>toQArt</span>
+    </a>
+    <div class="navbar-right">
+      <span class="badge">Rust · FFmpeg</span>
+      <div class="theme-switch" role="group" aria-label="主题">
+        <button class="theme-btn" type="button" data-theme-value="auto" title="Auto" aria-label="跟随系统" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="13" rx="2"/>
+            <path d="M8 21h8M12 17v4"/>
+          </svg>
+        </button>
+        <button class="theme-btn" type="button" data-theme-value="light" title="Light" aria-label="浅色" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"/>
+            <path d="M12 2c-.377.333-.905 1.2 0 2m0 16c.377.333.906 1.2 0 2m7.5-17.497c-.532-.033-1.575.22-1.496 1.495M5.496 17.5c.033.532-.22 1.575-1.496 1.496M5.003 4.5c-.033.532.22 1.576 1.497 1.497M18 17.503c.532-.032 1.575.208 1.496 1.414M22 12c-.333-.377-1.2-.905-2 0m-16-.5c-.333.377-1.2.906-2 0"/>
+          </svg>
+        </button>
+        <button class="theme-btn" type="button" data-theme-value="dark" title="Dark" aria-label="深色" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 14.469A8.107 8.107 0 0 1 9.531 3.5A9.12 9.12 0 1 0 20.5 14.469m1-2.469A9.5 9.5 0 0 0 12 2.5"/>
+          </svg>
+        </button>
       </div>
-      <div id="uploadPreview" style="display:none">
-        <div class="preview-row">
-          <div class="preview-col">
-            <div class="preview-label">原始图片</div>
-            <img id="previewImg" alt="preview">
+    </div>
+  </header>
+
+  <h1 class="sr-only">toQArt 二维码艺术工坊</h1>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <form class="sidebar-form" id="config-form">
+
+        <section class="card-base panel upload-panel" aria-labelledby="upload-heading">
+          <div class="panel-head">
+            <h2 id="upload-heading">图片</h2>
+            <span class="hint" id="upload-hint">未选择</span>
           </div>
-          <div class="preview-col">
-            <div class="preview-label">阈值预览</div>
-            <canvas id="thresholdCanvas"></canvas>
+          <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择图片文件">
+            <input type="file" id="file-input" accept="image/*" hidden>
+            <div class="drop-empty" id="drop-empty">
+              <div class="drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="6" y="9" width="36" height="30" rx="4"/>
+                  <path d="M12 32l8-8 5.5 5.5L31 24l7 8"/>
+                  <circle cx="17" cy="18" r="2.5"/>
+                </svg>
+              </div>
+              <p class="drop-title">拖入图片，或点击选择</p>
+              <p class="drop-sub">PNG / JPEG / WebP · 最大 10 MB</p>
+            </div>
+            <div class="file-card" id="file-card" hidden>
+              <img class="file-thumb" id="file-thumb" alt="" hidden>
+              <div class="file-main">
+                <strong id="file-name"></strong>
+                <span class="mono" id="file-meta"></span>
+              </div>
+              <button class="btn-plain scale-animation file-remove" id="file-remove" type="button" aria-label="移除图片">×</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card-base panel" aria-labelledby="content-heading">
+          <div class="panel-head">
+            <h2 id="content-heading">内容</h2>
+            <span class="hint" id="content-count">26 / 4000</span>
+          </div>
+          <div class="field">
+            <label class="sr-only" for="content">二维码内容</label>
+            <textarea id="content" name="content" rows="2" spellcheck="false" placeholder="要编码的文本或网址">Attention Is All You Need.</textarea>
+          </div>
+        </section>
+
+        <section class="card-base panel settings-panel" aria-labelledby="settings-heading">
+          <div class="panel-head">
+            <h2 id="settings-heading">参数</h2>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="qr_version">QR 版本</label>
+              <span class="hint">1–39 · 奇数</span>
+            </div>
+            <input type="number" id="qr_version" name="qr_version" value="11" min="1" max="39" step="1" inputmode="numeric" required>
+            <div class="preset-row">
+              <button class="chip" type="button" data-target="qr_version" data-value="7" aria-label="设置 QR 版本为 7">7</button>
+              <button class="chip" type="button" data-target="qr_version" data-value="11" aria-label="设置 QR 版本为 11">11</button>
+              <button class="chip" type="button" data-target="qr_version" data-value="15" aria-label="设置 QR 版本为 15">15</button>
+              <button class="chip" type="button" data-target="qr_version" data-value="21" aria-label="设置 QR 版本为 21">21</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="scale">放大倍率</label>
+              <span class="hint">1–24×</span>
+            </div>
+            <input type="number" id="scale" name="scale" value="4" min="1" max="24" step="1" inputmode="numeric" required>
+            <div class="preset-row">
+              <button class="chip" type="button" data-target="scale" data-value="1" aria-label="设置放大倍率为 1 倍">1×</button>
+              <button class="chip" type="button" data-target="scale" data-value="2" aria-label="设置放大倍率为 2 倍">2×</button>
+              <button class="chip" type="button" data-target="scale" data-value="4" aria-label="设置放大倍率为 4 倍">4×</button>
+              <button class="chip" type="button" data-target="scale" data-value="8" aria-label="设置放大倍率为 8 倍">8×</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <span class="section-title">构图</span>
+            <button class="text-btn" type="button" id="fit-aspect">按图片比例</button>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="x_aspect">X 比例</label>
+              <input type="number" id="x_aspect" name="x_aspect" value="1" min="1" max="100000" step="1" inputmode="numeric" required>
+            </div>
+            <div class="field">
+              <label for="y_aspect">Y 比例</label>
+              <input type="number" id="y_aspect" name="y_aspect" value="1" min="1" max="100000" step="1" inputmode="numeric" required>
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="pad_l">左填充</label>
+              <input type="number" id="pad_l" name="pad_l" value="2" min="0" max="100" step="1" inputmode="numeric" required>
+            </div>
+            <div class="field">
+              <label for="pad_r">右填充</label>
+              <input type="number" id="pad_r" name="pad_r" value="2" min="0" max="100" step="1" inputmode="numeric" required>
+            </div>
+          </div>
+
+          <div class="summary-box" id="geometry-box">
+            <div><span>二维码宽度</span><strong class="mono" id="geo-qr">—</strong></div>
+            <div><span>图像区域</span><strong class="mono" id="geo-image">—</strong></div>
+            <div><span>输出尺寸</span><strong class="mono" id="geo-output">—</strong></div>
+            <p class="summary-error" id="geo-error" hidden></p>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <span class="section-title">图像处理</span>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="threshold">灰度阈值</label>
+              <span class="value-pill mono" id="threshold-value">127</span>
+            </div>
+            <input type="range" id="threshold" name="threshold" min="0" max="255" value="127">
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="section-head">
+            <span class="section-title">样式</span>
+          </div>
+
+          <label class="check">
+            <input type="checkbox" id="use_pattern" name="use_pattern" value="true">
+            <span>图案模式</span>
+          </label>
+
+          <div class="field mode-field">
+            <span class="field-label" id="mode-label">颜色模式</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="mode-label">
+              <label><input type="radio" name="mode" value="none" checked><span>无</span></label>
+              <label><input type="radio" name="mode" value="invert"><span>反色</span></label>
+              <label><input type="radio" name="mode" value="color"><span>原色</span></label>
+              <label><input type="radio" name="mode" value="tint"><span>色调</span></label>
+            </div>
+          </div>
+
+          <div class="field conditional" id="color-threshold-group" hidden>
+            <div class="field-head">
+              <label for="color_threshold">颜色灰度下限</label>
+              <span class="value-pill mono" id="color-threshold-value">0</span>
+            </div>
+            <input type="range" id="color_threshold" name="color_threshold" min="0" max="255" value="0">
+          </div>
+
+          <div class="field conditional" id="tint-group" hidden>
+            <div class="field-head">
+              <label for="tint_brightness">色调亮度</label>
+              <span class="value-pill mono" id="tint-value">64</span>
+            </div>
+            <input type="range" id="tint_brightness" name="tint_brightness" min="0" max="255" value="64">
+          </div>
+        </section>
+
+      </form>
+    </aside>
+
+    <main class="content">
+      <section class="card-base panel preview-panel" id="preview-panel" aria-labelledby="preview-heading">
+        <div class="panel-head">
+          <h2 id="preview-heading">预览</h2>
+          <span class="hint" id="preview-meta">等待图片</span>
+        </div>
+
+        <div class="preview-tabs" role="tablist" aria-label="预览内容">
+          <button class="preview-tab" type="button" id="tab-original" role="tab" aria-selected="true" aria-controls="pane-original" tabindex="0" disabled>原图</button>
+          <button class="preview-tab" type="button" id="tab-threshold" role="tab" aria-selected="false" aria-controls="pane-threshold" tabindex="-1" disabled>阈值</button>
+          <button class="preview-tab" type="button" id="tab-result" role="tab" aria-selected="false" aria-controls="pane-result" tabindex="-1" disabled>结果</button>
+        </div>
+
+        <div class="preview-stage" id="stage">
+          <div class="preview-empty" id="preview-empty">
+            <div class="empty-art" aria-hidden="true">
+              <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="6" width="20" height="20" rx="3"/>
+                <rect x="38" y="6" width="20" height="20" rx="3"/>
+                <rect x="6" y="38" width="20" height="20" rx="3"/>
+                <path d="M38 38h8v8h-8z"/>
+                <path d="M52 38v5M38 52h5M50 50h6v6"/>
+              </svg>
+            </div>
+            <p>选择图片后预览</p>
+          </div>
+          <div class="preview-pane" id="pane-original" role="tabpanel" aria-labelledby="tab-original" hidden>
+            <img id="preview-img" alt="原始图片预览">
+          </div>
+          <div class="preview-pane" id="pane-threshold" role="tabpanel" aria-labelledby="tab-threshold" hidden>
+            <canvas id="threshold-canvas" aria-label="阈值预览"></canvas>
+          </div>
+          <div class="preview-pane" id="pane-result" role="tabpanel" aria-labelledby="tab-result" hidden>
+            <img id="result-img" alt="生成的二维码">
+          </div>
+          <div class="preview-loading" id="preview-loading" hidden>
+            <span class="spinner" aria-hidden="true"></span>
+            <span>正在生成…</span>
           </div>
         </div>
-        <div class="file-info" id="fileInfo"></div>
-      </div>
-    </div>
-    <input type="file" id="fileInput" accept="image/*" style="display:none">
+
+        <div class="preview-caption" id="preview-caption" hidden>
+          <span id="preview-caption-text"></span>
+          <span class="mono" id="preview-facts"></span>
+        </div>
+
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+
+        <div class="error-msg" id="error-msg" role="alert" tabindex="-1" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 7.5v5.5M12 16.5h.01"/>
+          </svg>
+          <span id="error-text"></span>
+        </div>
+
+        <div class="actions">
+          <button class="btn-primary" id="generate-btn" type="button" disabled>
+            <span class="spinner btn-spinner" id="generate-spinner" aria-hidden="true" hidden></span>
+            <span id="generate-label">生成二维码</span>
+          </button>
+          <button class="btn-regular" id="download-btn" type="button" hidden>下载 PNG</button>
+          <button class="btn-plain scale-animation" id="copy-btn" type="button" hidden>复制图片</button>
+        </div>
+
+        <div class="result-meta" id="result-meta" hidden>
+          <span class="meta-chip mono" id="result-dim"></span>
+          <span class="meta-chip mono" id="result-bytes"></span>
+          <span class="meta-chip mono" id="result-time"></span>
+        </div>
+      </section>
+    </main>
   </div>
 
-  <!-- Step 2: Config -->
-  <div class="card">
-    <div class="card-title">2. QR 码配置</div>
-    <form id="configForm" class="config-grid">
+  <footer class="footer">
+    <span>toQArt</span>
+    <span class="footer-sep">·</span>
+    <span>Rust + FFmpeg</span>
+    {{if .BuildTime}}<span class="footer-sep">·</span><span class="mono">build {{.BuildTime}}</span>{{end}}
+  </footer>
 
-      <!-- QR Content -->
-      <div class="config-item full">
-        <label for="content">二维码内容</label>
-        <input type="text" id="content" name="content"
-               value="Attention Is All You Need." placeholder="要编码的文本或 URL">
-      </div>
-
-      <hr class="section-divider">
-      <div class="section-label">尺寸</div>
-
-      <div class="config-item">
-        <label for="qr_version">QR 版本 <span class="hint">(奇数)</span></label>
-        <input type="number" id="qr_version" name="qr_version" value="11" min="1" max="39" step="2">
-      </div>
-      <div class="config-item">
-        <label for="scale">放大倍数</label>
-        <input type="number" id="scale" name="scale" value="4" min="1" max="24">
-      </div>
-      <div class="config-item">
-        <label for="x_aspect">X 宽高比</label>
-        <input type="number" id="x_aspect" name="x_aspect" value="1" min="1">
-      </div>
-      <div class="config-item">
-        <label for="y_aspect">Y 宽高比</label>
-        <input type="number" id="y_aspect" name="y_aspect" value="1" min="1">
-      </div>
-      <div class="config-item">
-        <label for="pad_l">左填充</label>
-        <input type="number" id="pad_l" name="pad_l" value="2" min="0">
-      </div>
-      <div class="config-item">
-        <label for="pad_r">右填充</label>
-        <input type="number" id="pad_r" name="pad_r" value="2" min="0">
-      </div>
-
-      <hr class="section-divider">
-      <div class="section-label">图像处理</div>
-
-      <div class="config-item full slider-row">
-        <label for="threshold" style="white-space:nowrap">
-          灰度阈值 <span class="hint">(0-255)</span>
-        </label>
-        <input type="range" id="threshold" name="threshold"
-               value="127" min="0" max="255">
-        <span class="slider-val" id="thresholdVal">127</span>
-      </div>
-      <hr class="section-divider">
-      <div class="section-label">样式</div>
-
-      <div class="config-item checkbox-row full">
-        <input type="checkbox" id="use_pattern" name="use_pattern" value="true">
-        <label for="use_pattern">图案模式</label>
-      </div>
-
-      <div class="mode-group" id="modeGroup">
-        <input type="radio" name="mode" id="mode_none" value="none" checked>
-        <label for="mode_none">无</label>
-        <input type="radio" name="mode" id="mode_invert" value="invert">
-        <label for="mode_invert">图片反色</label>
-        <input type="radio" name="mode" id="mode_color" value="color">
-        <label for="mode_color">保留原图颜色</label>
-        <input type="radio" name="mode" id="mode_tint" value="tint">
-        <label for="mode_tint">颜色色调</label>
-      </div>
-
-      <div class="config-item full slider-row" id="colorThresholdGroup" style="display:none">
-        <label for="color_threshold" style="white-space:nowrap">
-          颜色灰度下限 <span class="hint">(0-255)</span>
-        </label>
-        <input type="range" id="color_threshold" name="color_threshold"
-               value="0" min="0" max="255">
-        <span class="slider-val" id="colorThresholdVal">0</span>
-      </div>
-      <div class="config-item full slider-row" id="tintGroup" style="display:none">
-        <label for="tint_brightness" style="white-space:nowrap">
-          色调强度 <span class="hint">(0-255)</span>
-        </label>
-        <input type="range" id="tint_brightness" name="tint_brightness"
-               value="64" min="0" max="255">
-        <span class="slider-val" id="tintBrightnessVal">64</span>
-      </div>
-
-    </form>
-  </div>
-
-  <!-- Generate -->
-  <div class="submit-row">
-    <button class="btn btn-primary" id="generateBtn">生成 QR 码</button>
-  </div>
-
-  <!-- Loading -->
-  <div class="loading" id="loading">
-    <div class="spinner"></div>
-    <div style="color:var(--text-secondary);font-size:14px">正在生成二维码，请稍候…</div>
-  </div>
-
-  <!-- Result -->
-  <div class="card result-card" id="resultCard">
-    <div class="card-title">3. 结果</div>
-    <img id="resultImg" alt="QR Code">
-    <div class="result-actions">
-      <button class="btn btn-secondary" id="downloadBtn">下载图片</button>
-      <button class="btn btn-secondary" id="copyBtn">复制到剪贴板</button>
-    </div>
-  </div>
-
-  <div class="error-msg" id="errorMsg"></div>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
-<script nonce="{{.Nonce}}">
-// ── State ──
-let currentFile = null;
-let sourceImage = null;
-let resultBlob = null;
-let resultFilename = "";
-let toastTimer = null;
-let currentTheme = localStorage.getItem('toqart-theme') || 'auto';
-
-// ── DOM Refs ──
-const $ = (id) => document.getElementById(id);
-const uploadZone     = $('uploadZone');
-const fileInput      = $('fileInput');
-const placeholder    = $('uploadPlaceholder');
-const preview        = $('uploadPreview');
-const previewImg     = $('previewImg');
-const fileInfo       = $('fileInfo');
-const thresholdSlider = $('threshold');
-const thresholdVal   = $('thresholdVal');
-const canvas         = $('thresholdCanvas');
-const ctx            = canvas.getContext('2d');
-const generateBtn    = $('generateBtn');
-const loading        = $('loading');
-const resultCard     = $('resultCard');
-const resultImg      = $('resultImg');
-const errorMsg       = $('errorMsg');
-
-// ── Init ──
-function initTheme() {
-  const sel = $('themeSelect');
-  sel.value = currentTheme;
-  sel.addEventListener('change', function() {
-    currentTheme = this.value;
-    localStorage.setItem('toqart-theme', currentTheme);
-    applyTheme();
-  });
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  mq.addEventListener('change', function() {
-    if (currentTheme === 'auto') applyTheme();
-  });
-}
-function applyTheme() {
-  var t = currentTheme;
-  if (t === 'auto') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', t);
-}
-function init() {
-  uploadZone.addEventListener('click', () => fileInput.click());
-  uploadZone.addEventListener('dragover', (e) => { e.preventDefault(); uploadZone.classList.add('dragover'); });
-  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
-  uploadZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    uploadZone.classList.remove('dragover');
-    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
-  });
-  fileInput.addEventListener('change', () => {
-    if (fileInput.files.length) handleFile(fileInput.files[0]);
-  });
-  thresholdSlider.addEventListener('input', () => {
-    thresholdVal.textContent = thresholdSlider.value;
-    renderThreshold();
-  });
-  const modeRadios = document.querySelectorAll('input[name="mode"]');
-  const colorThresholdSlider = $('color_threshold');
-  const colorThresholdVal = $('colorThresholdVal');
-  const colorThresholdGroup = $('colorThresholdGroup');
-  const tintSlider = $('tint_brightness');
-  const tintVal = $('tintBrightnessVal');
-  const tintGroup = $('tintGroup');
-
-  function updateMode() {
-    const v = document.querySelector('input[name="mode"]:checked').value;
-    colorThresholdGroup.style.display = v === 'color' ? '' : 'none';
-    tintGroup.style.display = v === 'tint' ? '' : 'none';
-    renderThreshold();
-  }
-  modeRadios.forEach(r => r.addEventListener('change', updateMode));
-  colorThresholdSlider.addEventListener('input', () => {
-    colorThresholdVal.textContent = colorThresholdSlider.value;
-  });
-  tintSlider.addEventListener('input', () => {
-    tintVal.textContent = tintSlider.value;
-  });
-  generateBtn.addEventListener('click', generate);
-  initTheme();
-  $('downloadBtn').addEventListener('click', downloadResult);
-  $('copyBtn').addEventListener('click', copyResult);
-}
-
-// ── Upload ──
-function handleFile(file) {
-  if (!file.type.startsWith('image/')) {
-    return showError('请选择图片文件');
-  }
-  currentFile = file;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    previewImg.src = e.target.result;
-    placeholder.style.display = 'none';
-    preview.style.display = 'block';
-    uploadZone.classList.add('has-image');
-    fileInfo.textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-    const img = new Image();
-    img.onload = () => { sourceImage = img; setAspectRatio(img.naturalWidth, img.naturalHeight); renderThreshold(); };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
-}
-
-// ── Aspect Ratio ──
-function gcd(a, b) { return b === 0 ? a : gcd(b, a % b); }
-function setAspectRatio(w, h) {
-  const g = gcd(w, h);
-  $('x_aspect').value = w / g;
-  $('y_aspect').value = h / g;
-}
-
-// ── Threshold Preview ──
-function renderThreshold() {
-  if (!sourceImage) return;
-  const threshold = parseInt(thresholdSlider.value);
-  const invert = document.querySelector('input[name="mode"]:checked').value === 'invert';
-  const w = sourceImage.naturalWidth;
-  const h = sourceImage.naturalHeight;
-
-  const MAX = 300;
-  let pw = w, ph = h;
-  if (w > h && w > MAX)      { pw = MAX; ph = Math.round(h * MAX / w); }
-  else if (h > MAX)           { ph = MAX; pw = Math.round(w * MAX / h); }
-
-  canvas.width = pw; canvas.height = ph;
-  ctx.drawImage(sourceImage, 0, 0, pw, ph);
-  const data = ctx.getImageData(0, 0, pw, ph).data;
-  const out = ctx.createImageData(pw, ph);
-
-  for (let i = 0; i < data.length; i += 4) {
-    let gray = (data[i] + data[i+1] + data[i+2]) / 3;
-    if (invert) gray = 255 - gray;
-    const val = gray < threshold ? 0 : 255;
-    out.data[i] = out.data[i+1] = out.data[i+2] = val;
-    out.data[i+3] = 255;
-  }
-  ctx.putImageData(out, 0, 0);
-}
-
-// ── Generate ──
-async function generate() {
-  if (!currentFile) return showError('请先上传一张图片');
-
-  hideError();
-  generateBtn.disabled = true;
-  loading.classList.add('show');
-  resultCard.classList.remove('show');
-
-  const formData = new FormData();
-  formData.append('image', currentFile);
-  const fd = new FormData($('configForm'));
-  for (const [k, v] of fd) formData.append(k, v);
-  if (!formData.has('use_pattern')) formData.append('use_pattern', 'false');
-
-  let qv = parseInt(formData.get('qr_version'));
-  if (qv > 0 && qv % 2 === 0) formData.set('qr_version', String(qv + 1));
-
-  try {
-    const resp = await fetch('/generate', { method: 'POST', body: formData });
-    if (!resp.ok) throw new Error(await resp.text());
-    resultBlob = await resp.blob();
-    resultImg.src = URL.createObjectURL(resultBlob);
-    const cd = resp.headers.get('Content-Disposition');
-    if (cd) {
-      const m = cd.match(/filename="?([^"]+)"?/);
-      if (m) resultFilename = m[1];
-    }
-    resultCard.classList.add('show');
-  } catch (err) {
-    showError(err.message);
-  } finally {
-    generateBtn.disabled = false;
-    loading.classList.remove('show');
-  }
-}
-
-// ── Result Actions ──
-function downloadResult() {
-  if (!resultBlob) return;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(resultBlob);
-  a.download = resultFilename || `toqart_${Date.now()}.png`;
-  a.click();
-}
-
-async function copyResult() {
-  if (!resultBlob) return;
-  try {
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': resultBlob })]);
-    showToast('已复制到剪贴板');
-  } catch {
-    showToast('复制失败，请使用下载按钮');
-  }
-}
-
-// ── Feedback ──
-function showToast(msg) {
-  const el = $('toast');
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
-}
-
-function showError(msg) { errorMsg.textContent = msg; errorMsg.classList.add('show'); }
-function hideError()    { errorMsg.classList.remove('show'); }
-
-// ── Boot ──
-init();
-</script>
+<script src="/static/app.js" defer></script>
 </body>
 </html>
