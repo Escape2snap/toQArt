@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hans">
+<html lang="zh-Hans" data-theme="auto">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,302 +7,424 @@
 <meta name="description" content="上传图片，生成带有自定义内容的二维码。">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script src="/static/esc/boot.js"></script>
+<link rel="stylesheet" href="/static/esc/esc.min.css">
 <link rel="stylesheet" href="/static/style.css">
-<script nonce="{{.Nonce}}">
-(function(){try{var p=localStorage.getItem('toqart-theme')||'auto';var dark=p==='dark'||(p==='auto'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',dark?'dark':'light')}catch(e){}})();
-</script>
 </head>
-<body>
-<div class="page">
+<body class="esc-app">
 
-  <header class="navbar card-base">
-    <a class="brand btn-plain scale-animation" href="./" aria-label="toQArt 首页">
-      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="3" width="7" height="7" rx="1.5"/>
-        <rect x="14" y="3" width="7" height="7" rx="1.5"/>
-        <rect x="3" y="14" width="7" height="7" rx="1.5"/>
-        <path d="M14 14h3.5v3.5H14z"/>
-        <path d="M20.5 14v2M14 20.5h2M19 19h2.5v2.5"/>
-      </svg>
-      <span>toQArt</span>
+<header class="esc-navbar">
+  <div class="esc-navbar__inner">
+    <a class="esc-nav__brand" href="./" aria-label="toQArt 首页">
+      <span class="esc-nav__logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="6" height="6" rx="1"></rect>
+          <rect x="14" y="4" width="6" height="6" rx="1"></rect>
+          <rect x="4" y="14" width="6" height="6" rx="1"></rect>
+          <path d="M14 14h2.5v2.5H14zM19.5 14v2M14 19.5h2M19.5 19.5H22V22"></path>
+        </svg>
+      </span>
+      toQArt
     </a>
-    <div class="navbar-right">
-      <span class="badge">Rust · FFmpeg</span>
-      <div class="theme-switch" role="group" aria-label="主题">
-        <button class="theme-btn" type="button" data-theme-value="auto" title="Auto" aria-label="跟随系统" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="13" rx="2"/>
-            <path d="M8 21h8M12 17v4"/>
-          </svg>
+    <span class="esc-badge esc-badge--mono esc-badge--outline nav-badge">Rust · FFmpeg</span>
+    <div class="esc-navbar__actions">
+      <div class="esc-pop" data-esc-pop>
+        <button class="esc-btn esc-btn--ghost esc-btn--icon" type="button" data-esc-pop-trigger aria-expanded="false" aria-controls="hue-pop" data-tip="主题色" data-tip-pos="bottom" aria-label="主题色">
+          <svg class="esc-i"><use href="#i-wheel"></use></svg>
         </button>
-        <button class="theme-btn" type="button" data-theme-value="light" title="Light" aria-label="浅色" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="5"/>
-            <path d="M12 2c-.377.333-.905 1.2 0 2m0 16c.377.333.906 1.2 0 2m7.5-17.497c-.532-.033-1.575.22-1.496 1.495M5.496 17.5c.033.532-.22 1.575-1.496 1.496M5.003 4.5c-.033.532.22 1.576 1.497 1.497M18 17.503c.532-.032 1.575.208 1.496 1.414M22 12c-.333-.377-1.2-.905-2 0m-16-.5c-.333.377-1.2.906-2 0"/>
-          </svg>
-        </button>
-        <button class="theme-btn" type="button" data-theme-value="dark" title="Dark" aria-label="深色" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20.5 14.469A8.107 8.107 0 0 1 9.531 3.5A9.12 9.12 0 1 0 20.5 14.469m1-2.469A9.5 9.5 0 0 0 12 2.5"/>
-          </svg>
-        </button>
+        <div class="esc-pop__panel" id="hue-pop" style="--esc-pop-w: 17rem">
+          <div class="esc-hue">
+            <div class="esc-hue__head">
+              <span class="esc-hue__title"><svg class="esc-i"><use href="#i-palette"></use></svg>主题色</span>
+              <span class="esc-hue__readout" data-esc-hue-value>325</span>
+            </div>
+            <div class="esc-slider esc-slider--hue">
+              <input type="range" min="0" max="360" step="1" value="325" data-esc-hue-input aria-label="色相">
+            </div>
+            <div class="esc-hue__presets" role="radiogroup" aria-label="预设色相">
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 0" data-esc-hue-preset="0" aria-label="色相 0"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 35" data-esc-hue-preset="35" aria-label="色相 35"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 70" data-esc-hue-preset="70" aria-label="色相 70"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 110" data-esc-hue-preset="110" aria-label="色相 110"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 150" data-esc-hue-preset="150" aria-label="色相 150"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 190" data-esc-hue-preset="190" aria-label="色相 190"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 230" data-esc-hue-preset="230" aria-label="色相 230"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 270" data-esc-hue-preset="270" aria-label="色相 270"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 300" data-esc-hue-preset="300" aria-label="色相 300"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 325" data-esc-hue-preset="325" aria-label="色相 325"></button>
+              <button class="esc-hue__dot" type="button" role="radio" aria-checked="false" style="--h: 345" data-esc-hue-preset="345" aria-label="色相 345"></button>
+            </div>
+            <div class="esc-hue__foot">
+              <button class="esc-btn esc-btn--ghost esc-btn--sm" type="button" data-esc-hue-reset>
+                <svg class="esc-i esc-i--sm"><use href="#i-reset"></use></svg>默认
+              </button>
+              <div class="esc-theme" role="group" aria-label="亮暗模式">
+                <button class="esc-theme__opt" type="button" data-esc-theme-opt="light" aria-pressed="false" data-tip="浅色" aria-label="浅色">
+                  <svg class="esc-i esc-i--sm"><use href="#i-sun"></use></svg>
+                </button>
+                <button class="esc-theme__opt" type="button" data-esc-theme-opt="dark" aria-pressed="false" data-tip="深色" aria-label="深色">
+                  <svg class="esc-i esc-i--sm"><use href="#i-moon"></use></svg>
+                </button>
+                <button class="esc-theme__opt" type="button" data-esc-theme-opt="auto" aria-pressed="false" data-tip="跟随系统" aria-label="跟随系统">
+                  <svg class="esc-i esc-i--sm"><use href="#i-monitor"></use></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
+      <button class="esc-btn esc-btn--ghost esc-btn--icon" type="button" data-esc-theme-cycle data-tip="亮 / 暗 / 自动" data-tip-pos="bottom" aria-label="切换亮暗模式">
+        <span data-icon-for="light"><svg class="esc-i"><use href="#i-sun"></use></svg></span>
+        <span data-icon-for="dark"><svg class="esc-i"><use href="#i-moon"></use></svg></span>
+        <span data-icon-for="auto"><svg class="esc-i"><use href="#i-monitor"></use></svg></span>
+      </button>
     </div>
-  </header>
+  </div>
+</header>
 
-  <h1 class="sr-only">toQArt 二维码艺术工坊</h1>
+<main class="esc-app__main">
+  <div class="esc-stack" style="--esc-gap: var(--esc-sp-6)">
 
-  <div class="layout">
-    <aside class="sidebar">
-      <form class="sidebar-form" id="config-form">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero__copy esc-stack esc-stack--tight">
+        <span class="esc-eyebrow"><span class="esc-dot esc-dot--accent"></span>QR Art Workshop</span>
+        <h1 class="esc-title hero-title" id="page-title">把图片藏进二维码</h1>
+        <p class="esc-dim hero__lede">用 FFmpeg 把图片折叠进二维码——<span class="esc-nowrap">保留原色、反色或统一色调</span>，好看，也<span class="esc-nowrap">扫得出来</span>。</p>
+      </div>
+      <div class="hero-facts" aria-label="限制">
+        <div class="esc-stat">
+          <span class="esc-stat__label">上传上限</span>
+          <span class="esc-stat__value">10<span class="esc-stat__unit">MiB</span></span>
+        </div>
+        <div class="esc-stat">
+          <span class="esc-stat__label">内容上限</span>
+          <span class="esc-stat__value">4,000<span class="esc-stat__unit">B</span></span>
+        </div>
+        <div class="esc-stat">
+          <span class="esc-stat__label">QR 版本</span>
+          <span class="esc-stat__value">1–39</span>
+        </div>
+      </div>
+    </section>
 
-        <section class="card-base panel upload-panel" aria-labelledby="upload-heading">
-          <div class="panel-head">
-            <h2 id="upload-heading">图片</h2>
-            <span class="hint" id="upload-hint">未选择</span>
-          </div>
-          <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择图片文件">
-            <input type="file" id="file-input" accept="image/*" hidden>
-            <div class="drop-empty" id="drop-empty">
-              <div class="drop-icon" aria-hidden="true">
-                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="6" y="9" width="36" height="30" rx="4"/>
-                  <path d="M12 32l8-8 5.5 5.5L31 24l7 8"/>
-                  <circle cx="17" cy="18" r="2.5"/>
-                </svg>
-              </div>
-              <p class="drop-title">拖入图片，或点击选择</p>
-              <p class="drop-sub">PNG / JPEG / WebP · 最大 10 MB</p>
+    <div class="esc-split" style="--esc-split-aside: 23rem; --esc-gap: var(--esc-sp-5)">
+
+      <form class="esc-stack" id="config-form" style="--esc-gap: var(--esc-sp-4)">
+
+        <section class="esc-card" aria-labelledby="upload-heading">
+          <div class="esc-card__head">
+            <div class="esc-card__title">
+              <svg class="esc-i esc-i--sm"><use href="#i-image"></use></svg>
+              <span id="upload-heading">图片</span>
             </div>
-            <div class="file-card" id="file-card" hidden>
-              <img class="file-thumb" id="file-thumb" alt="" hidden>
-              <div class="file-main">
-                <strong id="file-name"></strong>
-                <span class="mono" id="file-meta"></span>
+            <span class="esc-badge esc-badge--mono esc-badge--outline" id="upload-hint">未选择</span>
+          </div>
+          <div class="esc-card__body">
+            <div class="esc-drop" id="dropzone" data-esc-drop role="button" tabindex="0" aria-label="选择图片文件，或将图片拖到这里">
+              <input type="file" id="file-input" accept="image/*" hidden>
+              <div class="drop-empty" id="drop-empty">
+                <span class="esc-drop__icon"><svg class="esc-i esc-i--lg"><use href="#i-upload"></use></svg></span>
+                <span class="esc-drop__title">拖入图片，或点击选择</span>
+                <span class="esc-drop__hint" data-esc-drop-name>PNG / JPEG / WebP · 最大 10 MB · 也可 Ctrl+V 粘贴</span>
               </div>
-              <button class="btn-plain scale-animation file-remove" id="file-remove" type="button" aria-label="移除图片">×</button>
+              <div class="file-card" id="file-card" hidden>
+                <img class="file-thumb" id="file-thumb" alt="" hidden>
+                <div class="file-main">
+                  <strong id="file-name"></strong>
+                  <span class="esc-mono" id="file-meta"></span>
+                </div>
+                <button class="esc-btn esc-btn--ghost esc-btn--icon esc-btn--sm file-remove" id="file-remove" type="button" aria-label="移除图片" data-tip="移除图片">
+                  <svg class="esc-i"><use href="#i-x"></use></svg>
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
-        <section class="card-base panel" aria-labelledby="content-heading">
-          <div class="panel-head">
-            <h2 id="content-heading">内容</h2>
-            <span class="hint" id="content-count">26 / 4000</span>
+        <section class="esc-card" aria-labelledby="content-heading">
+          <div class="esc-card__head">
+            <div class="esc-card__title">
+              <svg class="esc-i esc-i--sm"><use href="#i-type"></use></svg>
+              <span id="content-heading">内容</span>
+            </div>
+            <span class="esc-count" id="content-count">26 / 4000</span>
           </div>
-          <div class="field">
-            <label class="sr-only" for="content">二维码内容</label>
-            <textarea id="content" name="content" rows="2" spellcheck="false" placeholder="要编码的文本或网址">Attention Is All You Need.</textarea>
+          <div class="esc-card__body">
+            <div class="esc-field">
+              <label class="esc-field__label sr-only" for="content">二维码内容</label>
+              <textarea class="esc-textarea esc-textarea--mono" id="content" name="content" rows="3" spellcheck="false" placeholder="要编码的文本或网址">Attention Is All You Need.</textarea>
+              <span class="esc-field__hint">按 UTF-8 字节计；网址、文本或 vCard 都可以。</span>
+            </div>
           </div>
         </section>
 
-        <section class="card-base panel settings-panel" aria-labelledby="settings-heading">
-          <div class="panel-head">
-            <h2 id="settings-heading">参数</h2>
+        <section class="esc-card" aria-labelledby="params-heading">
+          <div class="esc-card__head">
+            <div class="esc-card__title">
+              <svg class="esc-i esc-i--sm"><use href="#i-grid"></use></svg>
+              <span id="params-heading">二维码参数</span>
+            </div>
+            <span class="esc-field__hint">版本决定模块数</span>
           </div>
-
-          <div class="field">
-            <div class="field-head">
-              <label for="qr_version">QR 版本</label>
-              <span class="hint">1–39 · 奇数</span>
+          <div class="esc-card__body">
+            <div class="esc-field">
+              <div class="esc-field__top">
+                <label class="esc-field__label" for="qr_version">QR 版本</label>
+                <span class="esc-field__hint">1–39 · 自动取奇数</span>
+              </div>
+              <div class="input-presets">
+                <input class="esc-input esc-input--mono" type="number" id="qr_version" name="qr_version" value="11" min="1" max="39" step="1" inputmode="numeric" required>
+                <div class="chip-row" role="group" aria-label="QR 版本预设">
+                  <button class="esc-chip" type="button" data-target="qr_version" data-value="7" aria-pressed="false">7</button>
+                  <button class="esc-chip" type="button" data-target="qr_version" data-value="11" aria-pressed="false">11</button>
+                  <button class="esc-chip" type="button" data-target="qr_version" data-value="15" aria-pressed="false">15</button>
+                  <button class="esc-chip" type="button" data-target="qr_version" data-value="21" aria-pressed="false">21</button>
+                </div>
+              </div>
             </div>
-            <input type="number" id="qr_version" name="qr_version" value="11" min="1" max="39" step="1" inputmode="numeric" required>
-            <div class="preset-row">
-              <button class="chip" type="button" data-target="qr_version" data-value="7" aria-label="设置 QR 版本为 7">7</button>
-              <button class="chip" type="button" data-target="qr_version" data-value="11" aria-label="设置 QR 版本为 11">11</button>
-              <button class="chip" type="button" data-target="qr_version" data-value="15" aria-label="设置 QR 版本为 15">15</button>
-              <button class="chip" type="button" data-target="qr_version" data-value="21" aria-label="设置 QR 版本为 21">21</button>
-            </div>
-          </div>
 
-          <div class="field">
-            <div class="field-head">
-              <label for="scale">放大倍率</label>
-              <span class="hint">1–24×</span>
-            </div>
-            <input type="number" id="scale" name="scale" value="4" min="1" max="24" step="1" inputmode="numeric" required>
-            <div class="preset-row">
-              <button class="chip" type="button" data-target="scale" data-value="1" aria-label="设置放大倍率为 1 倍">1×</button>
-              <button class="chip" type="button" data-target="scale" data-value="2" aria-label="设置放大倍率为 2 倍">2×</button>
-              <button class="chip" type="button" data-target="scale" data-value="4" aria-label="设置放大倍率为 4 倍">4×</button>
-              <button class="chip" type="button" data-target="scale" data-value="8" aria-label="设置放大倍率为 8 倍">8×</button>
-            </div>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="section-head">
-            <span class="section-title">构图</span>
-            <button class="text-btn" type="button" id="fit-aspect">按图片比例</button>
-          </div>
-
-          <div class="row">
-            <div class="field">
-              <label for="x_aspect">X 比例</label>
-              <input type="number" id="x_aspect" name="x_aspect" value="1" min="1" max="100000" step="1" inputmode="numeric" required>
-            </div>
-            <div class="field">
-              <label for="y_aspect">Y 比例</label>
-              <input type="number" id="y_aspect" name="y_aspect" value="1" min="1" max="100000" step="1" inputmode="numeric" required>
+            <div class="esc-field">
+              <div class="esc-field__top">
+                <label class="esc-field__label" for="scale">放大倍率</label>
+                <span class="esc-field__hint">1–24×</span>
+              </div>
+              <div class="input-presets">
+                <input class="esc-input esc-input--mono" type="number" id="scale" name="scale" value="4" min="1" max="24" step="1" inputmode="numeric" required>
+                <div class="chip-row" role="group" aria-label="放大倍率预设">
+                  <button class="esc-chip" type="button" data-target="scale" data-value="1" aria-pressed="false">1×</button>
+                  <button class="esc-chip" type="button" data-target="scale" data-value="2" aria-pressed="false">2×</button>
+                  <button class="esc-chip" type="button" data-target="scale" data-value="4" aria-pressed="false">4×</button>
+                  <button class="esc-chip" type="button" data-target="scale" data-value="8" aria-pressed="false">8×</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="row">
-            <div class="field">
-              <label for="pad_l">左填充</label>
-              <input type="number" id="pad_l" name="pad_l" value="2" min="0" max="100" step="1" inputmode="numeric" required>
+        </section>
+
+        <section class="esc-card" aria-labelledby="geometry-heading">
+          <div class="esc-card__head">
+            <div class="esc-card__title">
+              <svg class="esc-i esc-i--sm"><use href="#i-target"></use></svg>
+              <span id="geometry-heading">构图</span>
             </div>
-            <div class="field">
-              <label for="pad_r">右填充</label>
-              <input type="number" id="pad_r" name="pad_r" value="2" min="0" max="100" step="1" inputmode="numeric" required>
+            <button class="esc-btn esc-btn--ghost esc-btn--sm" id="fit-aspect" type="button">
+              <svg class="esc-i esc-i--sm"><use href="#i-image"></use></svg>按图片比例
+            </button>
+          </div>
+          <div class="esc-card__body">
+            <div class="esc-grid esc-grid--2 geometry-grid" style="--esc-gap: var(--esc-sp-3)">
+              <div class="esc-field">
+                <label class="esc-field__label" for="x_aspect">X 比例</label>
+                <input class="esc-input esc-input--mono" type="number" id="x_aspect" name="x_aspect" value="1" min="1" max="100000" step="1" inputmode="numeric" required>
+              </div>
+              <div class="esc-field">
+                <label class="esc-field__label" for="y_aspect">Y 比例</label>
+                <input class="esc-input esc-input--mono" type="number" id="y_aspect" name="y_aspect" value="1" min="1" max="100000" step="1" inputmode="numeric" required>
+              </div>
+              <div class="esc-field">
+                <label class="esc-field__label" for="pad_l">左填充</label>
+                <input class="esc-input esc-input--mono" type="number" id="pad_l" name="pad_l" value="2" min="0" max="100" step="1" inputmode="numeric" required>
+              </div>
+              <div class="esc-field">
+                <label class="esc-field__label" for="pad_r">右填充</label>
+                <input class="esc-input esc-input--mono" type="number" id="pad_r" name="pad_r" value="2" min="0" max="100" step="1" inputmode="numeric" required>
+              </div>
             </div>
-          </div>
 
-          <div class="summary-box" id="geometry-box">
-            <div><span>二维码宽度</span><strong class="mono" id="geo-qr">—</strong></div>
-            <div><span>图像区域</span><strong class="mono" id="geo-image">—</strong></div>
-            <div><span>输出尺寸</span><strong class="mono" id="geo-output">—</strong></div>
-            <p class="summary-error" id="geo-error" hidden></p>
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="section-head">
-            <span class="section-title">图像处理</span>
-          </div>
-
-          <div class="field">
-            <div class="field-head">
-              <label for="threshold">灰度阈值</label>
-              <span class="value-pill mono" id="threshold-value">127</span>
-            </div>
-            <input type="range" id="threshold" name="threshold" min="0" max="255" value="127">
-          </div>
-
-          <div class="divider"></div>
-
-          <div class="section-head">
-            <span class="section-title">样式</span>
-          </div>
-
-          <label class="check">
-            <input type="checkbox" id="use_pattern" name="use_pattern" value="true">
-            <span>图案模式</span>
-          </label>
-
-          <div class="field mode-field">
-            <span class="field-label" id="mode-label">颜色模式</span>
-            <div class="segmented" role="radiogroup" aria-labelledby="mode-label">
-              <label><input type="radio" name="mode" value="none" checked><span>无</span></label>
-              <label><input type="radio" name="mode" value="invert"><span>反色</span></label>
-              <label><input type="radio" name="mode" value="color"><span>原色</span></label>
-              <label><input type="radio" name="mode" value="tint"><span>色调</span></label>
+            <div class="esc-well geometry-box" id="geometry-box">
+              <dl class="esc-kv esc-kv--leader">
+                <div class="esc-kv__row">
+                  <dt>二维码宽度</dt>
+                  <dd class="esc-mono" id="geo-qr">—</dd>
+                </div>
+                <div class="esc-kv__row">
+                  <dt>图像区域</dt>
+                  <dd class="esc-mono" id="geo-image">—</dd>
+                </div>
+                <div class="esc-kv__row">
+                  <dt>输出尺寸</dt>
+                  <dd class="esc-mono" id="geo-output">—</dd>
+                </div>
+              </dl>
+              <p class="esc-field__error" id="geo-error" hidden></p>
             </div>
           </div>
+        </section>
 
-          <div class="field conditional" id="color-threshold-group" hidden>
-            <div class="field-head">
-              <label for="color_threshold">颜色灰度下限</label>
-              <span class="value-pill mono" id="color-threshold-value">0</span>
+        <section class="esc-card" aria-labelledby="style-heading">
+          <div class="esc-card__head">
+            <div class="esc-card__title">
+              <svg class="esc-i esc-i--sm"><use href="#i-sliders"></use></svg>
+              <span id="style-heading">图像与样式</span>
             </div>
-            <input type="range" id="color_threshold" name="color_threshold" min="0" max="255" value="0">
           </div>
-
-          <div class="field conditional" id="tint-group" hidden>
-            <div class="field-head">
-              <label for="tint_brightness">色调亮度</label>
-              <span class="value-pill mono" id="tint-value">64</span>
+          <div class="esc-card__body">
+            <div class="esc-slider">
+              <div class="esc-slider__head">
+                <label class="esc-slider__label" for="threshold">灰度阈值</label>
+                <span class="esc-slider__value" id="threshold-value">127</span>
+              </div>
+              <input type="range" id="threshold" name="threshold" min="0" max="255" value="127" aria-describedby="threshold-hint">
+              <div class="esc-slider__scale"><span>0 全黑</span><span>127</span><span>255 全白</span></div>
+              <span class="esc-field__hint" id="threshold-hint">灰度低于阈值的像素会被填成模块。调低更密，调高更疏。</span>
             </div>
-            <input type="range" id="tint_brightness" name="tint_brightness" min="0" max="255" value="64">
+
+            <div class="esc-divider"></div>
+
+            <div class="esc-field--row pattern-row">
+              <div class="esc-field__text">
+                <span class="esc-field__label">图案模式</span>
+                <span class="esc-field__hint">用网格图案替代实心模块</span>
+              </div>
+              <label class="esc-switch esc-field__control">
+                <input type="checkbox" id="use_pattern" name="use_pattern" value="true" role="switch" aria-label="图案模式">
+                <span class="esc-switch__track"></span>
+              </label>
+            </div>
+
+            <div class="esc-field">
+              <span class="esc-field__label" id="mode-label">颜色模式</span>
+              <div class="esc-seg esc-seg--fill" role="radiogroup" aria-labelledby="mode-label">
+                <label class="esc-seg__item"><input type="radio" name="mode" value="none" checked>无</label>
+                <label class="esc-seg__item"><input type="radio" name="mode" value="invert">反色</label>
+                <label class="esc-seg__item"><input type="radio" name="mode" value="color">原色</label>
+                <label class="esc-seg__item"><input type="radio" name="mode" value="tint">色调</label>
+              </div>
+              <span class="esc-field__hint">原色保留图片颜色；色调把颜色压到统一亮度。反色在服务端预处理。</span>
+            </div>
+
+            <div class="esc-slider conditional" id="color-threshold-group" hidden>
+              <div class="esc-slider__head">
+                <label class="esc-slider__label" for="color_threshold">颜色灰度下限</label>
+                <span class="esc-slider__value" id="color-threshold-value">0</span>
+              </div>
+              <input type="range" id="color_threshold" name="color_threshold" min="0" max="255" value="0">
+            </div>
+
+            <div class="esc-slider conditional" id="tint-group" hidden>
+              <div class="esc-slider__head">
+                <label class="esc-slider__label" for="tint_brightness">色调亮度</label>
+                <span class="esc-slider__value" id="tint-value">64</span>
+              </div>
+              <input type="range" id="tint_brightness" name="tint_brightness" min="0" max="255" value="64">
+            </div>
           </div>
         </section>
 
       </form>
-    </aside>
 
-    <main class="content">
-      <section class="card-base panel preview-panel" id="preview-panel" aria-labelledby="preview-heading">
-        <div class="panel-head">
-          <h2 id="preview-heading">预览</h2>
-          <span class="hint" id="preview-meta">等待图片</span>
-        </div>
-
-        <div class="preview-tabs" role="tablist" aria-label="预览内容">
-          <button class="preview-tab" type="button" id="tab-original" role="tab" aria-selected="true" aria-controls="pane-original" tabindex="0" disabled>原图</button>
-          <button class="preview-tab" type="button" id="tab-threshold" role="tab" aria-selected="false" aria-controls="pane-threshold" tabindex="-1" disabled>阈值</button>
-          <button class="preview-tab" type="button" id="tab-result" role="tab" aria-selected="false" aria-controls="pane-result" tabindex="-1" disabled>结果</button>
-        </div>
-
-        <div class="preview-stage" id="stage">
-          <div class="preview-empty" id="preview-empty">
-            <div class="empty-art" aria-hidden="true">
-              <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="6" width="20" height="20" rx="3"/>
-                <rect x="38" y="6" width="20" height="20" rx="3"/>
-                <rect x="6" y="38" width="20" height="20" rx="3"/>
-                <path d="M38 38h8v8h-8z"/>
-                <path d="M52 38v5M38 52h5M50 50h6v6"/>
-              </svg>
-            </div>
-            <p>选择图片后预览</p>
-          </div>
-          <div class="preview-pane" id="pane-original" role="tabpanel" aria-labelledby="tab-original" hidden>
-            <img id="preview-img" alt="原始图片预览">
-          </div>
-          <div class="preview-pane" id="pane-threshold" role="tabpanel" aria-labelledby="tab-threshold" hidden>
-            <canvas id="threshold-canvas" aria-label="阈值预览"></canvas>
-          </div>
-          <div class="preview-pane" id="pane-result" role="tabpanel" aria-labelledby="tab-result" hidden>
-            <img id="result-img" alt="生成的二维码">
-          </div>
-          <div class="preview-loading" id="preview-loading" hidden>
-            <span class="spinner" aria-hidden="true"></span>
-            <span>正在生成…</span>
-          </div>
-        </div>
-
-        <div class="preview-caption" id="preview-caption" hidden>
-          <span id="preview-caption-text"></span>
-          <span class="mono" id="preview-facts"></span>
-        </div>
-
-        <p class="status" id="status" role="status" aria-live="polite"></p>
-
-        <div class="error-msg" id="error-msg" role="alert" tabindex="-1" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"/>
-            <path d="M12 7.5v5.5M12 16.5h.01"/>
-          </svg>
-          <span id="error-text"></span>
-        </div>
-
-        <div class="actions">
-          <button class="btn-primary" id="generate-btn" type="button" disabled>
-            <span class="spinner btn-spinner" id="generate-spinner" aria-hidden="true" hidden></span>
-            <span id="generate-label">生成二维码</span>
+      <section class="esc-pane preview-panel" id="preview-panel" aria-labelledby="preview-heading">
+        <div class="esc-pane__head">
+          <span class="esc-pane__title" id="preview-heading">
+            <svg class="esc-i esc-i--sm"><use href="#i-terminal"></use></svg>预览
+          </span>
+          <span class="esc-badge esc-badge--mono esc-badge--outline" id="preview-meta">等待图片</span>
+          <span class="esc-push"></span>
+          <button class="esc-btn esc-btn--ghost esc-btn--icon" id="copy-btn" type="button" hidden data-tip="复制图片" aria-label="复制图片">
+            <svg class="esc-i"><use href="#i-copy"></use></svg>
           </button>
-          <button class="btn-regular" id="download-btn" type="button" hidden>下载 PNG</button>
-          <button class="btn-plain scale-animation" id="copy-btn" type="button" hidden>复制图片</button>
+          <button class="esc-btn esc-btn--outline esc-btn--sm" id="download-btn" type="button" hidden>
+            <svg class="esc-i esc-i--sm"><use href="#i-download"></use></svg>下载 PNG
+          </button>
         </div>
 
-        <div class="result-meta" id="result-meta" hidden>
-          <span class="meta-chip mono" id="result-dim"></span>
-          <span class="meta-chip mono" id="result-bytes"></span>
-          <span class="meta-chip mono" id="result-time"></span>
+        <div class="esc-pane__body preview-body">
+          <div class="esc-tabs esc-tabs--pill preview-tabs">
+            <div class="esc-tabs__list" role="tablist" aria-label="预览内容">
+              <button class="esc-tabs__tab" type="button" id="tab-original" role="tab" aria-selected="true" aria-controls="pane-original" tabindex="0" disabled>
+                <svg class="esc-i esc-i--sm"><use href="#i-image"></use></svg>原图
+              </button>
+              <button class="esc-tabs__tab" type="button" id="tab-threshold" role="tab" aria-selected="false" aria-controls="pane-threshold" tabindex="-1" disabled>
+                <svg class="esc-i esc-i--sm"><use href="#i-sliders"></use></svg>阈值
+              </button>
+              <button class="esc-tabs__tab" type="button" id="tab-result" role="tab" aria-selected="false" aria-controls="pane-result" tabindex="-1" disabled>
+                <svg class="esc-i esc-i--sm"><use href="#i-logo"></use></svg>结果
+              </button>
+            </div>
+          </div>
+
+          <div class="preview-stage" id="stage">
+            <div class="preview-empty" id="preview-empty">
+              <div class="empty-art" aria-hidden="true">
+                <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="7" y="7" width="19" height="19" rx="3"></rect>
+                  <rect x="38" y="7" width="19" height="19" rx="3"></rect>
+                  <rect x="7" y="38" width="19" height="19" rx="3"></rect>
+                  <path d="M38 38h7v7h-7zM52 38v4M38 52h4M50 50h7v7"></path>
+                </svg>
+              </div>
+              <p class="preview-empty__title">选择图片后开始</p>
+              <p class="preview-empty__desc">调好左侧参数，生成结果会出现在这里。可切换原图 / 阈值 / 结果。</p>
+            </div>
+
+            <div class="preview-pane" id="pane-original" role="tabpanel" aria-labelledby="tab-original" hidden>
+              <img id="preview-img" alt="原始图片预览">
+            </div>
+            <div class="preview-pane" id="pane-threshold" role="tabpanel" aria-labelledby="tab-threshold" hidden>
+              <canvas id="threshold-canvas" aria-label="阈值预览"></canvas>
+            </div>
+            <div class="preview-pane" id="pane-result" role="tabpanel" aria-labelledby="tab-result" hidden>
+              <img id="result-img" alt="生成的二维码">
+            </div>
+
+            <div class="preview-loading" id="preview-loading" hidden>
+              <span class="esc-spinner" aria-hidden="true"></span>
+              <span>正在生成二维码…</span>
+            </div>
+          </div>
+
+          <div class="preview-caption" id="preview-caption" hidden>
+            <span id="preview-caption-text"></span>
+            <span class="esc-mono" id="preview-facts"></span>
+          </div>
+
+          <p class="status" id="status" role="status" aria-live="polite"></p>
+
+          <div class="esc-alert esc-alert--danger" id="error-msg" role="alert" tabindex="-1" hidden>
+            <span class="esc-alert__icon"><svg class="esc-i"><use href="#i-alert"></use></svg></span>
+            <div class="esc-alert__text">
+              <span class="esc-alert__title">生成失败</span>
+              <span class="esc-alert__body" id="error-text"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="esc-pane__foot preview-foot">
+          <div class="result-meta" id="result-meta" hidden>
+            <span class="esc-badge esc-badge--mono esc-badge--outline" id="result-dim"></span>
+            <span class="esc-badge esc-badge--mono esc-badge--outline" id="result-bytes"></span>
+            <span class="esc-badge esc-badge--mono esc-badge--outline" id="result-time"></span>
+          </div>
+          <div class="generate-wrap">
+            <span class="shortcut esc-t-2xs esc-dim">⌘/Ctrl + ↵</span>
+            <button class="esc-btn esc-btn--primary esc-btn--lg" id="generate-btn" type="submit" form="config-form" disabled>
+              <svg class="esc-i esc-i--sm"><use href="#i-play"></use></svg>
+              <span id="generate-label">生成二维码</span>
+            </button>
+          </div>
         </div>
       </section>
-    </main>
+
+    </div>
   </div>
+</main>
 
-  <footer class="footer">
-    <span>toQArt</span>
-    <span class="footer-sep">·</span>
-    <span>Rust + FFmpeg</span>
-    {{if .BuildTime}}<span class="footer-sep">·</span><span class="mono">build {{.BuildTime}}</span>{{end}}
-  </footer>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="mobile-dock" aria-label="生成操作">
+  <span class="mobile-dock__hint" id="mobile-hint">选择图片后可生成</span>
+  <button class="esc-btn esc-btn--primary" id="generate-btn-mobile" type="submit" form="config-form" disabled>
+    <svg class="esc-i esc-i--sm"><use href="#i-play"></use></svg>
+    <span id="generate-label-mobile">生成</span>
+  </button>
 </div>
 
-<script src="/static/app.js" defer></script>
+<footer class="esc-statusbar">
+  <span class="esc-statusbar__item"><span class="esc-dot esc-dot--accent" id="global-dot"></span><span id="global-status">就绪</span></span>
+  <span class="esc-statusbar__item" id="global-bytes">内容 26 B</span>
+  <span class="esc-statusbar__item status-format">PNG · QR Art</span>
+  <span class="esc-statusbar__item esc-statusbar__item--push status-build">Rust + FFmpeg{{if .BuildTime}} · build {{.BuildTime}}{{end}}</span>
+</footer>
+
+<script src="/static/esc/icons.js"></script>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>

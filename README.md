@@ -11,7 +11,7 @@
 - **图案模式** — 基于阈值和网格的装饰性图案
 - 支持 WebUI 和命令行两种使用方式
 - 配置与 `toqart.toml` 文件合并（优先级：CLI > toml > 默认值）
-- WebUI 响应式界面，支持 Auto / Light / Dark 主题
+- WebUI 响应式界面，基于 Esc UI 设计模板，支持 Auto / Light / Dark 与主题色色相
 - WebUI 原图 / 阈值 / 结果实时预览，支持拖拽、点击与粘贴上传
 - WebUI 请求日志（plain / JSON 格式）
 - Makefile 一键构建，支持 systemd 部署
@@ -69,12 +69,18 @@ cd webui
 
 WebUI 运行时从当前目录读取 `templates/` 与 `static/`（样式、脚本与字体），部署时需要一并保留。
 
+界面使用 [Esc UI](https://github.com/Escape2snap/e5c4p3Template)（MIT）作为设计模板，产物已内置在
+`webui/static/esc/`。整套界面的颜色由单一 `--esc-hue` 驱动；亮暗模式与色相写在 localStorage 的
+`esc:theme` / `esc:hue` 键里，和同一台机器上的其他 Esc UI 工具共享。项目自己的样式放在
+`webui/static/style.css`（写在 `@layer esc.*` 之外），不要直接改 `static/esc/` 里的文件。
+
 **WebUI 特性：**
-- **主题** — Auto / Light / Dark 切换，跟随系统或手动选择，配色持久化到 localStorage
+- **主题** — Auto / Light / Dark 切换 + 色相调节，跟随系统或手动选择，配置持久化到 localStorage
 - **实时预览** — 原图 / 阈值 / 结果三个视图，结果生成后自动切换并支持重新生成
 - **上传方式** — 拖拽、点击选择，或直接粘贴剪贴板图片
 - **构图数据** — 实时显示二维码宽度、图像区域与输出尺寸；内容按 UTF-8 字节计数
 - **下载文件名** — 下载按钮使用服务端生成的文件名，包含 QR 参数信息
+- **移动端操作** — 窄屏下生成按钮固定在底部，修改参数后不必滚回预览区
 - **构建时间** — 启动日志与页面页脚显示构建时间，便于版本追溯
 
 **WebUI 参数：**
