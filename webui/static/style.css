@@ -5,8 +5,8 @@
    =========================================================== */
 
 :root {
-  /* The work area grows with the viewport but stays usable on short screens. */
-  --tq-preview-h: clamp(26rem, calc(100dvh - 16rem), 46rem);
+  /* Keep the work area on Esc UI's shared workspace scale. */
+  --tq-preview-h: var(--esc-workspace-h, clamp(26rem, calc(100dvh - 16rem), 46rem));
   /* Images and QR codes are printed on paper white, independent of the theme. */
   --tq-media-bg: oklch(1 0 0);
 }
@@ -30,14 +30,41 @@ body { background: var(--esc-bg); }
 }
 
 /* ---------- hero ---------- */
+.page-stack { --esc-gap: var(--esc-sp-6); }
+.workspace-split {
+  --esc-split-aside: 23rem;
+  --esc-gap: var(--esc-sp-5);
+  align-items: start;
+}
+.config-form { --esc-gap: var(--esc-sp-4); }
+.geometry-grid { --esc-gap: var(--esc-sp-3); }
+
 .hero {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--esc-sp-5) var(--esc-sp-8);
+  padding-block: var(--esc-sp-3) var(--esc-sp-4);
+  border-block-end: var(--esc-hair) dashed var(--esc-line);
 }
-.hero__copy { max-width: 46rem; min-width: 0; }
+.hero__copy {
+  position: relative;
+  max-width: 46rem;
+  min-width: 0;
+  padding-inline-start: var(--esc-sp-4);
+}
+.hero__copy::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.3rem;
+  inset-inline-start: 0;
+  width: var(--esc-accent-bar);
+  border-radius: var(--esc-r-pill);
+  background: var(--esc-accent);
+  box-shadow: 0 0 1.25rem color-mix(in oklch, var(--esc-accent) 28%, transparent);
+}
 .hero-title {
   font-size: var(--esc-fs-3xl);
   letter-spacing: -0.02em;
@@ -65,6 +92,7 @@ body { background: var(--esc-bg); }
 }
 .hero-facts .esc-stat { min-width: 5.5rem; }
 .hero-facts .esc-stat__value { font-size: var(--esc-fs-xl); }
+.density-toggle { white-space: nowrap; }
 
 /* ---------- form controls ---------- */
 .input-presets {
@@ -227,7 +255,7 @@ body { background: var(--esc-bg); }
     color-mix(in oklch, var(--esc-fg) 12%, transparent) 1px,
     transparent 0
   );
-  background-size: 18px 18px;
+  background-size: var(--esc-texture-gap, 18px) var(--esc-texture-gap, 18px);
 }
 .preview-empty {
   position: absolute;
@@ -432,6 +460,8 @@ body { background: var(--esc-bg); }
     padding-block-end: 0;
     border-block-start: var(--esc-hair-strong) dashed var(--esc-line);
   }
+  .hero__copy { padding-inline-start: var(--esc-sp-3); }
+  .hero__copy::before { inset-block: 0.15rem; }
   .hero-facts .esc-stat__value { font-size: var(--esc-fs-lg); }
   .nav-badge { display: none; }
 }

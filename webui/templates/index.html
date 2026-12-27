@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-Hans" data-theme="auto">
+<html lang="zh-CN" data-theme="auto" data-density="comfortable">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>toQArt · 二维码艺术工坊</title>
+<title>toQArt · Esc UI 二维码艺术工坊</title>
 <meta name="description" content="上传图片，生成带有自定义内容的二维码。">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -16,14 +16,7 @@
 <header class="esc-navbar">
   <div class="esc-navbar__inner">
     <a class="esc-nav__brand" href="./" aria-label="toQArt 首页">
-      <span class="esc-nav__logo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="4" y="4" width="6" height="6" rx="1"></rect>
-          <rect x="14" y="4" width="6" height="6" rx="1"></rect>
-          <rect x="4" y="14" width="6" height="6" rx="1"></rect>
-          <path d="M14 14h2.5v2.5H14zM19.5 14v2M14 19.5h2M19.5 19.5H22V22"></path>
-        </svg>
-      </span>
+      <span class="esc-nav__logo"><svg class="esc-i esc-i--sm" aria-hidden="true"><use href="#i-logo"></use></svg></span>
       toQArt
     </a>
     <span class="esc-badge esc-badge--mono esc-badge--outline nav-badge">Rust · FFmpeg</span>
@@ -58,6 +51,9 @@
               <button class="esc-btn esc-btn--ghost esc-btn--sm" type="button" data-esc-hue-reset>
                 <svg class="esc-i esc-i--sm"><use href="#i-reset"></use></svg>默认
               </button>
+              <button class="esc-btn esc-btn--ghost esc-btn--sm density-toggle" type="button" data-esc-density-toggle aria-pressed="false" data-tip="切换界面密度" aria-label="切换界面密度">
+                <svg class="esc-i esc-i--sm"><use href="#i-sliders"></use></svg>密度
+              </button>
               <div class="esc-theme" role="group" aria-label="亮暗模式">
                 <button class="esc-theme__opt" type="button" data-esc-theme-opt="light" aria-pressed="false" data-tip="浅色" aria-label="浅色">
                   <svg class="esc-i esc-i--sm"><use href="#i-sun"></use></svg>
@@ -73,7 +69,7 @@
           </div>
         </div>
       </div>
-      <button class="esc-btn esc-btn--ghost esc-btn--icon" type="button" data-esc-theme-cycle data-tip="亮 / 暗 / 自动" data-tip-pos="bottom" aria-label="切换亮暗模式">
+      <button class="esc-btn esc-btn--ghost esc-btn--icon" type="button" data-esc-theme-cycle data-tip="亮 / 暗 / 自动" data-tip-pos="bottom" aria-label="主题：跟随系统">
         <span data-icon-for="light"><svg class="esc-i"><use href="#i-sun"></use></svg></span>
         <span data-icon-for="dark"><svg class="esc-i"><use href="#i-moon"></use></svg></span>
         <span data-icon-for="auto"><svg class="esc-i"><use href="#i-monitor"></use></svg></span>
@@ -83,7 +79,7 @@
 </header>
 
 <main class="esc-app__main">
-  <div class="esc-stack" style="--esc-gap: var(--esc-sp-6)">
+  <div class="esc-stack page-stack">
 
     <section class="hero" aria-labelledby="page-title">
       <div class="hero__copy esc-stack esc-stack--tight">
@@ -107,9 +103,9 @@
       </div>
     </section>
 
-    <div class="esc-split" style="--esc-split-aside: 23rem; --esc-gap: var(--esc-sp-5)">
+    <div class="esc-split workspace-split">
 
-      <form class="esc-stack" id="config-form" style="--esc-gap: var(--esc-sp-4)">
+      <form class="esc-stack config-form" id="config-form">
 
         <section class="esc-card" aria-labelledby="upload-heading">
           <div class="esc-card__head">
@@ -212,7 +208,7 @@
             </button>
           </div>
           <div class="esc-card__body">
-            <div class="esc-grid esc-grid--2 geometry-grid" style="--esc-gap: var(--esc-sp-3)">
+            <div class="esc-grid esc-grid--2 geometry-grid">
               <div class="esc-field">
                 <label class="esc-field__label" for="x_aspect">X 比例</label>
                 <input class="esc-input esc-input--mono" type="number" id="x_aspect" name="x_aspect" value="1" min="1" max="100000" step="1" inputmode="numeric" required>
@@ -313,7 +309,7 @@
 
       </form>
 
-      <section class="esc-pane preview-panel" id="preview-panel" aria-labelledby="preview-heading">
+      <section class="esc-pane esc-pane--fill preview-panel" id="preview-panel" aria-labelledby="preview-heading">
         <div class="esc-pane__head">
           <span class="esc-pane__title" id="preview-heading">
             <svg class="esc-i esc-i--sm"><use href="#i-terminal"></use></svg>预览
